@@ -880,14 +880,13 @@
      跳过它们的排版与绘制；记住的高度让滚动条不跳，查找仍能命中并展开。
      最后一张排除在外：正在写的那张高度每帧在变。 */
   /* 已定稿的卡片按块挂载，看不见的块整块离开 DOM，靠上次量到的高度占位。
-     块内还留一层 content-visibility：一块横跨几屏时，屏外那部分连排版和
-     绘制也省掉。不用结构伪类挑最后一张——`:nth-last-child` 会让每次追加都
-     把整条记录的样式匹配作废。 */
+     块内不再套一层 content-visibility：一张长代码卡在屏外时按占位高度（160px
+     档）渲染，滚动接近它时才展开成几千像素的真实高度 —— 而这正是"往上滚时
+     突然往下跳"的来源（展开发生在上方，把视口内容往下推）。块挂载发生在视口
+     外两屏（观察器的 200% margin），它内部的卡片全部真实排版后用户才滚得到，
+     所以块级虚拟化的成本不变，逐卡跳变则彻底消除。不用结构伪类挑最后一张
+     ——`:nth-last-child` 会让每次追加都把整条记录的样式匹配作废。 */
   .chunk { display: flow-root }
-  .chunk > .call {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 96px;
-  }
   /* 贴底与否由观察它来回答，省掉每次滚动对整条记录的测量 */
   .flow-end { height: 1px; margin-top: -1px }
 
@@ -1025,6 +1024,10 @@
   .hl .nm { font: var(--w-med) 12.5px var(--ui); color: var(--text) }
   .call[data-k="say"] .hl .nm, .call[data-k="me"] .hl .nm { font-size: 11px; font-family: var(--mono); font-weight: var(--w-med); letter-spacing: .12em; text-transform: uppercase; color: var(--faint) }
   .hl .arg { font: var(--w-reg) 11.5px var(--mono); color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .hl .arg[role="button"] { cursor: pointer }
+  .hl .arg[role="button"]:hover { color: var(--text); text-decoration: underline dotted }
+  .hl .arg.open { white-space: normal; overflow: visible; text-overflow: clip; word-break: break-all; text-decoration: none }
+  .hl .arg.open:hover { text-decoration: none }
   .hl .tag { font: var(--w-med) 9.5px var(--mono); letter-spacing: .11em; text-transform: uppercase; padding: 1.5px 5px; border-radius: var(--r-xs); color: var(--faint); background: var(--overlay) }
   /* 来源比工具名重要：这一步是外部服务干的，颜色跟 mcp 卡的色相一致 */
   .hl .src {
@@ -1270,10 +1273,10 @@
   .dl > .no { text-align: right; padding-right: 9px; color: var(--ghost); font-variant-numeric: tabular-nums; user-select: none }
   .dl > .sg { color: var(--ghost); user-select: none }
   .dl > .cd { padding-right: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis }
-  .dl[data-d="+"] { background: color-mix(in srgb, var(--add) 9%, transparent) }
-  .dl[data-d="+"] > .sg, .dl[data-d="+"] > .cd { color: color-mix(in srgb, var(--add) 62%, var(--text)) }
-  .dl[data-d="-"] { background: color-mix(in srgb, var(--del) 8%, transparent) }
-  .dl[data-d="-"] > .sg, .dl[data-d="-"] > .cd { color: color-mix(in srgb, var(--del) 58%, var(--text)) }
+  .dl[data-d="+"] { color: color-mix(in srgb, var(--add) 75%, var(--text)) }
+  .dl[data-d="+"] > .sg, .dl[data-d="+"] > .cd { color: color-mix(in srgb, var(--add) 75%, var(--text)) }
+  .dl[data-d="-"] { color: color-mix(in srgb, var(--del) 72%, var(--text)) }
+  .dl[data-d="-"] > .sg, .dl[data-d="-"] > .cd { color: color-mix(in srgb, var(--del) 72%, var(--text)) }
 
   /* agent 改写了自己的目标 —— 顶栏那行字变了，得看得见是谁改的 */
   .goalup { margin-top: 6px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 12.5px; line-height: 1.6 }
@@ -3051,6 +3054,47 @@
      saying, and that is .term — the same box every tool result renders in. */
   .md pre.term { margin: 0 0 .7em }
   .md pre.term code { font: inherit; color: inherit; white-space: pre }
+
+  /* ── highlight.js token theme (IntelliJ palette) ──────────────────────
+     .hljs-* tokens are produced by highlight.ts in exactly two places: the
+     reply blocks' code fences (.md) and the edit_file receipt block (.term,
+     see ToolOutput's diff branch). Colors come from the --hl-* tokens in
+     tokens.css — IntelliJ Light on light themes, Darcula on dark — so the
+     code reads the way an IDE would. Diff added/removed lines use the same
+     color-mix on --add/--del as the tool cards' .dl[data-d=+/-] rows, so
+     every +/- surface matches and stays readable on both themes. */
+  :is(.md, .term) .hljs-comment, :is(.md, .term) .hljs-quote { color: var(--hl-comment); font-style: italic }
+  :is(.md, .term) .hljs-keyword, :is(.md, .term) .hljs-selector-tag, :is(.md, .term) .hljs-literal,
+  :is(.md, .term) .hljs-section, :is(.md, .term) .hljs-doctag, :is(.md, .term) .hljs-function,
+  :is(.md, .term) .hljs-strong {
+    color: var(--hl-keyword)
+  }
+  :is(.md, .term) .hljs-string, :is(.md, .term) .hljs-regexp, :is(.md, .term) .hljs-attribute,
+  :is(.md, .term) .hljs-meta .hljs-string {
+    color: var(--hl-string)
+  }
+  :is(.md, .term) .hljs-number, :is(.md, .term) .hljs-symbol, :is(.md, .term) .hljs-bullet,
+  :is(.md, .term) .hljs-link, :is(.md, .term) .hljs-selector-attr, :is(.md, .term) .hljs-selector-pseudo {
+    color: var(--hl-number)
+  }
+  :is(.md, .term) .hljs-title, :is(.md, .term) .hljs-title.function_, :is(.md, .term) .hljs-section .hljs-title {
+    color: var(--hl-func)
+  }
+  :is(.md, .term) .hljs-type, :is(.md, .term) .hljs-name, :is(.md, .term) .hljs-class .hljs-title,
+  :is(.md, .term) .hljs-title.class_, :is(.md, .term) .hljs-built_in {
+    color: var(--hl-type);
+    font-weight: var(--hl-type-wt, 400)
+  }
+  :is(.md, .term) .hljs-attr, :is(.md, .term) .hljs-variable, :is(.md, .term) .hljs-template-variable,
+  :is(.md, .term) .hljs-property, :is(.md, .term) .hljs-params,
+  :is(.md, .term) .hljs-selector-id, :is(.md, .term) .hljs-selector-class {
+    color: var(--hl-ident)
+  }
+  :is(.md, .term) .hljs-meta, :is(.md, .term) .hljs-comment .hljs-doctag { color: var(--hl-meta) }
+  :is(.md, .term) .hljs-addition { color: color-mix(in srgb, var(--add) 75%, var(--text)) }
+  :is(.md, .term) .hljs-deletion { color: color-mix(in srgb, var(--del) 72%, var(--text)) }
+  :is(.md, .term) .hljs-emphasis { font-style: italic }
+  :is(.md, .term) .hljs-strong { font-weight: 600 }
   .md mark { background: var(--accent-wash); color: var(--text); padding: 0 2px; border-radius: var(--r-xs) }
   .md sub, .md sup { font-size: .75em; line-height: 0 }
   .md kbd {

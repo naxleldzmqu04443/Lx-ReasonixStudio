@@ -159,6 +159,7 @@ export const EN: Record<string, string> = {
   "展开": "Expand",
   "收起": "Collapse",
   "展开全部": "Show all",
+  "展开完整参数": "Show full argument",
   "完整输出已存盘（{lines} 行 · {size}），模型按需读取": "Full output saved to disk ({lines} lines · {size}); the model reads it on demand",
   "已显示开头部分，模型可继续往下读": "Showing the start; the model can read on from there",
   "模型只收到 {kept}，共 {size} — 其余未进入上下文": "The model received only {kept} of {size} — the rest never entered its context",

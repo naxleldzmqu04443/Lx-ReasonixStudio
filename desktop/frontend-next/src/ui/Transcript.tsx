@@ -85,6 +85,59 @@ function useBlocks(items: Item[], cut: number, revision: number): Item[][] {
   return blocks;
 }
 
+// ── 高度估算 ──────────────────────────────────────────────────────────────
+// Virtualisation calls a block's placeholder height the measured one (or this
+// estimate before anything measured), and the rail's marks start from the same
+// numbers — so placeholder and rail move together and never slide relative to
+// the content. The estimate aims at the average, not the maximum: estimating
+// tall pushes off-screen content further away, estimating short shoves it up,
+// and either one reads as a jump in the scroll.
+const LINE_H = 23;
+const CHARS_PER_LINE = 88;
+
+// Width-aware line count: CJK glyphs are roughly twice as wide as ASCII, so a
+// text that is half Chinese wraps about twice as often as the raw character
+// count suggests. Under-estimating is what makes a block grow on first mount.
+function textLines(s: string): number {
+  let w = 0;
+  for (const ch of s) w += ch.charCodeAt(0) > 0x7f ? 2 : 1;
+  return Math.max(1, Math.ceil(w / CHARS_PER_LINE));
+}
+
+function estimateCardHeight(it: Item): number {
+  switch (it.t) {
+    case "say": {
+      const body = (it.reasoning?.length ?? 0) > it.text.length ? (it.reasoning ?? "") : it.text;
+      return 46 + textLines(body) * LINE_H + (it.reasoning ? 34 : 0);
+    }
+    case "user":
+      return 52 + textLines(it.text) * LINE_H;
+    case "tool": {
+      // One head row plus the output/error lines, capped at 8 lines — a long
+      // shell result is a tall card either way, and the cap is what keeps the
+      // estimate from ballooning on a 400KB receipt.
+      const body = Math.max(it.tool.output?.length ?? 0, it.tool.err?.length ?? 0);
+      const lines = body > 0 ? Math.min(8, Math.max(1, Math.ceil(body / 72))) : 1;
+      return 58 + lines * LINE_H;
+    }
+    case "reads": return 88;
+    case "guardian": return 64;
+    case "approval": return 128;
+    case "ask": return 108;
+    case "compaction": return 52;
+    case "remember": return 96;
+    case "receipt": return 60;
+    case "extension": return 120;
+    case "notice": return 48;
+  }
+}
+
+function estimateBlockHeight(items: Item[]): number {
+  let h = 0;
+  for (const it of items) h += estimateCardHeight(it);
+  return h;
+}
+
 export function Transcript({ items, revision, waiting, scroll, hidden, onPinned, jump, onApprove, onAnswer, onSuggest, onForget, onExtInvoke, onExtSubmit, takeovers = {}, checkpoints, onPrepareRewind, onCommitRewind, onUndoRewind, onPrepareFileRevert, onCommitFileRevert, needsProject, onOpenProject, onKeepHere }: Props) {
   // A block the selection touches must not leave the DOM. Unmounting the node a
   // selection is anchored to makes the browser remap that selection onto
@@ -101,6 +154,25 @@ export function Transcript({ items, revision, waiting, scroll, hidden, onPinned,
   // time the reader crosses the bottom.
   const at = useRef(pinned);
   at.current = pinned;
+
+  // Only a message still being written can grow; anything else is final the
+  // moment it lands, so the split is exactly one card wide. Declared before
+  // the follow effects below — they gate following on it.
+  const last = items.length > 0 ? items[items.length - 1] : undefined;
+  const live = last?.t === "say" && !last.done ? last : undefined;
+  const blocks = useBlocks(items, live ? items.length - 1 : items.length, revision);
+
+  // Following answers work in progress, not the furniture: a mounted block, a
+  // settled tool, a font landing — none of those is new content, and yanking
+  // the reader back down for them is the "jumps when nothing is running" bug.
+  // The ref version is what the ResizeObserver reads, so the observer never
+  // has to be rebuilt as activity crosses the bottom line.
+  const liveActive = live !== undefined || waiting.ttftSince !== undefined;
+  const activeAt = useRef(liveActive);
+  activeAt.current = liveActive;
+  // A live answer that just finished still gets one last follow, so its final
+  // lines land in the viewport before the follow switches off.
+  const wasLive = useRef(false);
 
   // Set while a follow is scrolling, so the resize it causes is not read as new
   // content arriving.
@@ -124,6 +196,34 @@ export function Transcript({ items, revision, waiting, scroll, hidden, onPinned,
       self.current = false;
     });
   }, []);
+
+  // "Open the session at the latest message" cannot be one scrollIntoView:
+  // with the follow gated on running work, the blocks that mount around the
+  // landing viewport correct the flow's height after that single pass and
+  // leave the real bottom below the fold. So the initial landing re-follows
+  // frame by frame until the flow height stops changing — mounted blocks are
+  // then all real, and the viewport is where the newest content actually is.
+  // Once stable it hands back to the ordinary gates: later block mounts during
+  // idle scrolling must not yank the reader again (see the ResizeObserver).
+  const initBottom = useCallback(() => {
+    if (!at.current) return;
+    let last = -1;
+    let stable = 0;
+    const tick = () => {
+      const root = scroll.current;
+      if (!root || !at.current) return;
+      const h = root.scrollHeight;
+      if (h === last) {
+        if (++stable >= 3) return;
+      } else {
+        stable = 0;
+        last = h;
+      }
+      follow();
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }, [follow]);
 
   useEffect(() => {
     const onSelect = () => {
@@ -276,14 +376,24 @@ export function Transcript({ items, revision, waiting, scroll, hidden, onPinned,
   useEffect(() => {
     if (hidden) return;
     quiet.current = performance.now() + 400;
-    if (at.current) follow();
-  }, [hidden, follow]);
+    if (at.current) initBottom();
+  }, [hidden, initBottom]);
 
   // Before paint: the reader must never see a frame where new text landed and
-  // the view had not caught up.
+  // the view had not caught up. Only a message being written (or a reply being
+  // waited on) is followed though — settled cards growing, blocks mounting,
+  // fonts arriving are not content, and following them is the jump.
   useLayoutEffect(() => {
-    if (pinned) follow();
-  }, [items, pinned, follow]);
+    if (pinned && liveActive) follow();
+  }, [items, pinned, follow, liveActive]);
+
+  // The transition off live still needs one follow so the answer's last lines
+  // are not left under the fold; after that the view stays where the reader
+  // put it until the next task starts.
+  useLayoutEffect(() => {
+    if (live === undefined && wasLive.current && at.current) follow();
+    wasLive.current = live !== undefined;
+  }, [live, follow]);
 
   // A mark's message may be inside an unmounted block, which has no node to
   // scroll to. Land on the block first — that always exists, holding its own
@@ -322,25 +432,27 @@ export function Transcript({ items, revision, waiting, scroll, hidden, onPinned,
   );
 
   // "Back to latest" cannot just write scrollTop once: where the bottom is
-  // changes as blocks mount under it. Turning the follow back on lets the same
-  // correction that tracks a live answer carry it the rest of the way.
+  // changes as blocks mount under it. The same chain that lands an opened
+  // session on the newest message carries it the rest of the way.
   useEffect(() => {
     if (!jump) return;
     at.current = true;
     setPinned(true);
     onPinned(true);
-    follow();
-  }, [jump, follow, onPinned]);
+    initBottom();
+  }, [jump, initBottom, onPinned]);
 
   // Blocks mounting and unmounting move the bottom out from under a follow that
   // only fires on events — which left the viewport stranded half a transcript
   // up. Watching the height itself covers every cause: a block loading, a card
-  // expanding, a webfont finally arriving.
+  // expanding, a webfont finally arriving. The same gate applies as to the
+  // event follows: without running work, a height change is furniture, not
+  // content, and must not pull the reader back down.
   useEffect(() => {
     const el = flow.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
-      if (at.current) follow();
+      if (at.current && activeAt.current) follow();
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -348,10 +460,6 @@ export function Transcript({ items, revision, waiting, scroll, hidden, onPinned,
 
   // Only a message still being written can grow; anything else is final the
   // moment it lands, so the split is exactly one card wide.
-  const last = items.length > 0 ? items[items.length - 1] : undefined;
-  const live = last?.t === "say" && !last.done ? last : undefined;
-  const blocks = useBlocks(items, live ? items.length - 1 : items.length, revision);
-
   const rowProps = { onApprove, onAnswer, onForget, onExtInvoke, takeovers, onExtSubmit, onPrepareRewind, onCommitRewind, onUndoRewind, onPrepareFileRevert, onCommitFileRevert };
 
   // What you said, and where it sits. Derived from the same blocks the
@@ -445,7 +553,7 @@ const Block = memo(function Block({
     <div
       className="chunk"
       ref={box}
-      style={near || keep ? undefined : { height: `${tall.current || items.length * 96}px` }}
+      style={near || keep ? undefined : { height: `${tall.current || estimateBlockHeight(items)}px` }}
     >
       {(near || keep) && items.map((it) => <Row key={it.id} it={it} {...rowProps} cp={checkpoints.get(it.id)} />)}
     </div>

@@ -1,11 +1,15 @@
 const ARG_KEYS = ["command", "path", "file_path", "pattern", "query", "url", "description", "prompt", "step_id"];
 
-export function shortArgs(raw: string) {
+// argValue returns the full argument value a card's headline names, without the
+// 96-character summary cut. The truncation in shortArgs happens in the data
+// layer (the DOM never holds the tail), so an expand interaction must re-read
+// the raw JSON here rather than try to un-truncate the summary.
+export function argValue(raw: string): string {
   if (!raw) return "";
   try {
     const v = JSON.parse(raw);
     for (const k of ARG_KEYS) {
-      if (typeof v[k] === "string" && v[k]) return v[k].replace(/\s+/g, " ").slice(0, 96);
+      if (typeof v[k] === "string" && v[k]) return v[k].replace(/\s+/g, " ");
     }
     return "";
   } catch {
@@ -14,8 +18,12 @@ export function shortArgs(raw: string) {
     // it is a broken payload's innards pasted onto the card — so a thing that
     // was meant to be an object shows nothing rather than showing its guts.
     if (raw.trimStart().startsWith("{")) return "";
-    return raw.replace(/\s+/g, " ").slice(0, 96);
+    return raw.replace(/\s+/g, " ");
   }
+}
+
+export function shortArgs(raw: string) {
+  return argValue(raw).slice(0, 96);
 }
 
 // GOAL_STATUS is the vocabulary update_goal is allowed to report, and each entry

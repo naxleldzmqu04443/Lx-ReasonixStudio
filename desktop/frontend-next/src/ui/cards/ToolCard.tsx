@@ -5,7 +5,7 @@ import type { ExtensionSurface, Tool } from "../../port/wire";
 import type { RewindPlan, RewindResult } from "../../port/port";
 import { categoryOf, labelFor, mcpOrigin, runLabelFor } from "../icons";
 import { Sym, glyphFor } from "../Sym";
-import { GOAL_STATUS, argOf, goalUpdate, shortArgs } from "../args";
+import { GOAL_STATUS, argOf, argValue, goalUpdate, shortArgs } from "../args";
 import { Cost } from "../Cost";
 import { seconds, tokens } from "../../i18n/format";
 import { parsePlan } from "../../state/session";
@@ -40,6 +40,34 @@ function useSettling(running: boolean): { pop: boolean; swap: boolean } {
   return { pop, swap };
 }
 
+// The headline argument stays one line (96-character summary plus ellipsis), but
+// the shortArgs cut happens in the data layer — the DOM never held the tail —
+// so a truncated long path expands by re-reading the raw JSON, not by
+// un-truncating the summary. Click the argument to toggle full value. A cut
+// value ends in "……" so it reads as expandable without hovering or clicking:
+// the CSS ellipsis alone never fires on a wide card where 96 characters fit.
+function CardArg({ raw, streaming, chars }: { raw?: string; streaming?: boolean; chars?: number }) {
+  const [open, setOpen] = useState(false);
+  if (streaming) {
+    return (chars ?? 0) > 0 ? <span className="arg shim">{tokens(chars!)} 字符</span> : null;
+  }
+  if (!raw) return null;
+  const brief = shortArgs(raw);
+  if (!brief) return null;
+  const full = argValue(raw);
+  const expandable = full.length > brief.length;
+  return (
+    <span
+      className={open ? "arg open" : "arg"}
+      title={expandable ? t(open ? "收起" : "展开完整参数") : undefined}
+      role={expandable ? "button" : undefined}
+      onClick={expandable ? () => setOpen(!open) : undefined}
+    >
+      {open ? full : expandable ? brief + "……" : brief}
+    </span>
+  );
+}
+
 export function ToolCard({
   tool, running, children = [], takeover, onExtInvoke, onPrepareFileRevert, onCommitFileRevert,
 }: {
@@ -67,7 +95,7 @@ export function ToolCard({
   // Showing that count is the difference between a card that is visibly filling
   // and one that sits blank until the whole file arrives at once.
   const streaming = running && !tool.args && (tool.argChars ?? 0) > 0;
-  const arg = tool.name === "todo_write" ? "" : streaming ? `${tokens(tool.argChars!)} 字符` : shortArgs(tool.args ?? "");
+  const arg = tool.name === "todo_write" ? null : <CardArg raw={tool.args} streaming={streaming} chars={tool.argChars ?? 0} />;
   // A shell result carries its exit status separately from stdout, and stdout
   // alone cannot say whether the command worked.
   const ex = tool.execution;
@@ -102,7 +130,7 @@ export function ToolCard({
           {who && <span className="who" title={t("按 {name} 这份技能的设定跑的子代理", { name: who })}>{who}</span>}
           {from && <span className="src" title={t("外部服务 {name} 提供的工具", { name: from.server })}>{from.server}</span>}
           <span className="tag" title={tagHint(tool)}>{tagFor(tool)}</span>
-          {arg && <span className={streaming ? "arg shim" : "arg"}>{arg}</span>}
+          {arg}
           {bad && <span className="fail">{badLabel}</span>}
           <Cost tools={[tool]} />
         </div>
@@ -185,7 +213,7 @@ function NestedCall({ tool }: { tool: Tool }) {
         <div className="hl">
           <span className="nm">{labelFor(shown)}</span>
           <span className="tag" title={tagHint(tool)}>{tagFor(tool)}</span>
-          {tool.args && <span className="arg">{shortArgs(tool.args)}</span>}
+          <CardArg raw={tool.args} />
           <Cost tools={[tool]} />
         </div>
         {tool.output && (

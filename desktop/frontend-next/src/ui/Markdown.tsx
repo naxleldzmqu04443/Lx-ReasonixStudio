@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { isValidElement, memo, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -7,6 +7,7 @@ import { remarkTrimAutolink } from "./autolink";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import { useRevealed } from "./reveal";
+import { CodeBlock } from "./CodeBlock";
 
 // Model output is untrusted markup, so raw HTML is parsed and then cut back to
 // an allowlist. These four tags carry meaning no markdown syntax expresses;
@@ -55,6 +56,22 @@ function normalizeMath(md: string) {
 type Plugin = unknown;
 let katex: Plugin | null = null;
 let loading: Promise<void> | null = null;
+
+// react-markdown hands code children as text nodes, but rehype-raw can keep
+// element nodes (span/br) inside when the model wrote raw HTML; String() on
+// those yields "[object Object]". Extract the text recursively so the block
+// path always highlights what the reader would see, <br> counting as a
+// newline.
+function nodeText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(nodeText).join("");
+  if (isValidElement(node)) {
+    const el = node as ReactElement<{ children?: ReactNode }>;
+    if (el.type === "br") return "\n";
+    return nodeText(el.props.children);
+  }
+  return "";
+}
 
 function useKatex(needed: boolean): Plugin | null {
   const [plugin, setPlugin] = useState<Plugin | null>(katex);
@@ -130,7 +147,22 @@ const Block = memo(function Block({ src, math, tail }: { src: string; math: Plug
             {children}
           </a>
         ),
-        pre: ({ children }) => <pre className="term">{children}</pre>,
+        // react-markdown nests code inside pre; the block renders its own
+        // <pre class="term"> in CodeBlock, so the wrapper pre must not render
+        // a second box around it.
+        pre: ({ children }) => <>{children}</>,
+        code: ({ className, children }) => {
+          const match = /language-([\w+#-]+)/.exec(className ?? "");
+          const lang = match?.[1];
+          const text = nodeText(children);
+          // A fence always carries a language tag; an indented or streamed
+          // multi-line block may not, but is still a block.
+          const isBlock = match !== null || text.includes("\n");
+          if (isBlock) {
+            return <CodeBlock value={text.replace(/\n$/, "")} language={lang} />;
+          }
+          return <code>{children}</code>;
+        },
         table: ({ children }) => (
           <div className="md-tw">
             <table>{children}</table>

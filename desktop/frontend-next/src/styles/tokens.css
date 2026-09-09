@@ -221,3 +221,30 @@
     --text: #14171D; --muted: #353A41; --faint: #474D56; --ghost: #545F70;
     }
   }
+
+  /* 代码高亮的 token 色：浅色主题对齐 IntelliJ Light（--hl-type-wt 的类名加粗
+     是其惯例）；深色主题对齐 VS Code 的 Dark+ 色板。加/删行（diff）不在这
+     里 —— 用 --add/--del 的 color-mix 配方，见 app.css 的
+     .hljs-addition/.hljs-deletion。 */
+  :root {
+    --hl-keyword: #0033B3; --hl-string: #067D17; --hl-number: #1750EB;
+    --hl-comment: #808080; --hl-func: #795E26; --hl-type: #000000;
+    --hl-ident: #000080; --hl-meta: #707070; --hl-type-wt: 600;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+    --hl-keyword: #569CD6; --hl-string: #CE9178; --hl-number: #B5CEA8;
+    --hl-comment: #6A9955; --hl-func: #DCDCAA; --hl-type: #4EC9B0;
+    --hl-ident: #9CDCFE; --hl-meta: #C586C0; --hl-type-wt: 400;
+    }
+  }
+  :root[data-theme="dark"] {
+    --hl-keyword: #569CD6; --hl-string: #CE9178; --hl-number: #B5CEA8;
+    --hl-comment: #6A9955; --hl-func: #DCDCAA; --hl-type: #4EC9B0;
+    --hl-ident: #9CDCFE; --hl-meta: #C586C0; --hl-type-wt: 400;
+  }
+  :root[data-theme="light"] {
+    --hl-keyword: #0033B3; --hl-string: #067D17; --hl-number: #1750EB;
+    --hl-comment: #808080; --hl-func: #795E26; --hl-type: #000000;
+    --hl-ident: #000080; --hl-meta: #707070; --hl-type-wt: 600;
+  }

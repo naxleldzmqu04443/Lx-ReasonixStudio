@@ -4,11 +4,12 @@
 // cleanly falls back to the terminal block rather than being forced into a
 // list — a wrong list reads as authoritative, a raw block only reads as raw.
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../../i18n";
 import { bytes } from "../../i18n/format";
 import type { Bound } from "../../port/wire";
 import { splitPath } from "../args";
+import { highlightToHtml } from "../highlight";
 
 const MATCH = /^(.+?):(\d+):([\s\S]*)$/;
 // ls prints a directory as "name/" with no size and a file as "name<TAB>bytes".
@@ -192,7 +193,17 @@ const SETTLED = 700;
 // worth, so the block arrives whole.
 const SPLIT_MAX = 300;
 
-export function Term({ text }: { text: string }) {
+// Term renders a tool result's raw text block. diff switches to the same
+// highlight.js token set reply blocks use: edit_file answers stdout-only, and
+// its receipt text is a unified-diff shape (see the kernel's
+// post_write_receipt.go), so the +/- lines get the addition/deletion colors
+// instead of staying plain. A diff block arrives whole — no line-by-line
+// entrance — because its tokens span the block.
+export function Term({ text, diff }: { text: string; diff?: boolean }) {
+  if (diff) {
+    const html = useMemo(() => highlightToHtml(text, "diff"), [text]);
+    return <pre className="term code" dangerouslySetInnerHTML={{ __html: html }} />;
+  }
   const lines = text.split("\n");
   if (lines.length > SPLIT_MAX) return <pre className="term">{text}</pre>;
   return (
@@ -275,6 +286,10 @@ function shapeFor(name: string, text: string): ReactNode {
     const rows = parseSearchResults(text);
     if (rows) return <Hits rows={rows} />;
   }
+  // edit_file answers stdout-only; the receipt text it carries is a
+  // unified-diff shape (post_write_receipt.go), so its +/- lines get the same
+  // addition/deletion highlight as diff fences in replies.
+  if (name === "edit_file") return <Term text={text} diff />;
   return <Term text={text} />;
 }
 
