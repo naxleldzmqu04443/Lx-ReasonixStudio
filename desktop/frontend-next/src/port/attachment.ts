@@ -8,6 +8,11 @@ export interface Attachment {
   // Whether a text-only model will miss this one. The host decides, by the same
   // rule its resolver uses; restating it here is how the two drift.
   image?: boolean;
+  name?: string;
+  imageId?: string;
+  imageIndex?: number;
+  refIndex?: number;
+  referenced?: boolean;
 }
 
 // One path a window reported under a drop. Only the host can answer: whether a

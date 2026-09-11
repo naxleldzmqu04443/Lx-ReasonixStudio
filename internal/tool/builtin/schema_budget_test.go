@@ -9,12 +9,13 @@ import (
 	"reasonix/internal/tool"
 )
 
-// The largest single item in a first request — 3,995 of one measured run's
-// 5,577 prompt tokens — and nothing was watching it: a field here, a sentence
-// there, and the floor under every session rises unnoticed. The whole built-in
-// set rather than a preset's slice of it, so the number does not move when an
-// allow-list is edited.
-const builtinSchemaTokenBudget = 5700
+// This watches the largest part of a first request. It measures every built-in
+// rather than a preset so allow-list edits do not move the ceiling.
+
+// view_image adds model-side inspection and show_image adds deliberately
+// constrained user-side presentation; 6000 leaves only a small guard margin
+// above the measured inventory after both image contracts.
+const builtinSchemaTokenBudget = 6000
 
 func TestBuiltinSchemaSurfaceStaysWithinBudget(t *testing.T) {
 	r := tool.NewRegistry()

@@ -231,7 +231,7 @@ func TestEditProviderKeepsCompatibilityFields(t *testing.T) {
 	defer srv.Close()
 
 	body := `{"name":"existing","models":["model-a"],"default":"model-a","contextWindow":128000,` +
-		`"headers":{"HTTP-Referer":"https://example.com"," ":"x"},"extraBody":{"enable_thinking":true}}`
+		`"headers":{"HTTP-Referer":"https://example.com"," ":"x"},"sessionIdHeader":"x-opencode-session","extraBody":{"enable_thinking":true}}`
 	resp := postProvider(t, srv.URL, "/providers/edit", body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNoContent {
@@ -251,6 +251,9 @@ func TestEditProviderKeepsCompatibilityFields(t *testing.T) {
 	}
 	if len(entry.Headers) != 1 || entry.Headers["HTTP-Referer"] != "https://example.com" {
 		t.Fatalf("headers = %v, want the blank name dropped", entry.Headers)
+	}
+	if entry.SessionIDHeader != "x-opencode-session" {
+		t.Fatalf("session id header = %q", entry.SessionIDHeader)
 	}
 	if entry.ExtraBody["enable_thinking"] != true {
 		t.Fatalf("extra body = %v", entry.ExtraBody)
@@ -358,6 +361,37 @@ func TestEditProviderRefusesAnUnknownReasoningProtocol(t *testing.T) {
 	}
 	if reason.Code != "provider.bad_reasoning_protocol" {
 		t.Fatalf("code = %q, want provider.bad_reasoning_protocol", reason.Code)
+	}
+}
+
+func TestApplyProviderCompatibilityPreservesUnownedModelMetadata(t *testing.T) {
+	vision := true
+	entry := config.ProviderEntry{
+		Models: []string{"alpha", "beta"},
+		ModelOverrides: map[string]config.ProviderModelOverride{
+			"alpha":   {ReasoningProtocol: "deepseek", SupportedEfforts: []string{"high"}, Vision: &vision},
+			"removed": {ContextWindow: 1},
+		},
+	}
+	err := applyProviderCompatibility(&entry, 131072, 32768, "enabled", map[string]providerModelLimitsView{
+		"alpha": {ContextWindow: 262144, MaxOutputTokens: 65536},
+		"beta":  {MaxOutputTokens: -1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry.ContextWindow != 131072 || entry.MaxOutputTokens != 32768 || entry.Thinking != "enabled" {
+		t.Fatalf("provider compatibility = %+v", entry)
+	}
+	alpha := entry.ModelOverrides["alpha"]
+	if alpha.ContextWindow != 262144 || alpha.MaxOutputTokens != 65536 || alpha.ReasoningProtocol != "deepseek" || alpha.Vision == nil || !*alpha.Vision {
+		t.Fatalf("alpha override = %+v", alpha)
+	}
+	if got := entry.ModelOverrides["beta"].MaxOutputTokens; got != -1 {
+		t.Fatalf("beta max output = %d", got)
+	}
+	if _, ok := entry.ModelOverrides["removed"]; ok {
+		t.Fatal("removed model override survived")
 	}
 }
 

@@ -144,6 +144,7 @@ func (h *Hub) Adopt(srv *Server, bc *Broadcaster) (*Runtime, error) {
 		return nil, nil
 	}
 	srv.auth = h.auth
+	srv.hub = h
 	if h.opts.Grant != nil {
 		h.opts.Grant(srv)
 	}
@@ -203,6 +204,7 @@ func (h *Hub) Open(ctx context.Context, req OpenRequest) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
+	activateWorkspace := h.rootPanes(root) == 0
 	bc := NewBroadcaster()
 	built, err := boot.BuildRuntime(ctx, boot.Options{
 		Model:         strings.TrimSpace(req.Model),
@@ -217,6 +219,7 @@ func (h *Hub) Open(ctx context.Context, req OpenRequest) (*Runtime, error) {
 		return nil, fmt.Errorf("open %s: %w", root, err)
 	}
 	srv := New(built.Controller, bc, h.opts.Serve)
+	srv.hub = h
 	srv.AdoptRuntime(built)
 	srv.auth = h.auth
 	if h.opts.Grant != nil {
@@ -248,7 +251,9 @@ func (h *Hub) Open(ctx context.Context, req OpenRequest) (*Runtime, error) {
 	// before the fields its teardown depends on are set.
 	h.adoptHostDecisions(rt)
 	h.publish(rt)
-	rememberWorkspace(root)
+	if activateWorkspace {
+		rememberWorkspace(root)
+	}
 	return rt, nil
 }
 
@@ -321,6 +326,35 @@ func (h *Hub) Runtimes() []*Runtime {
 		}
 	}
 	return out
+}
+
+// rebuildAllInPlace applies a boot-time global preference to every pane in the
+// window. Preflight the full set before touching one so a busy background tab
+// cannot leave half the window on the old tool surface.
+func (h *Hub) rebuildAllInPlace(ctx context.Context) error {
+	runtimes := h.Runtimes()
+	if err := canRebuildRuntimes(runtimes); err != nil {
+		return err
+	}
+	for _, rt := range runtimes {
+		if err := rt.Server.rebuildInPlace(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h *Hub) canRebuildAllInPlace() error {
+	return canRebuildRuntimes(h.Runtimes())
+}
+
+func canRebuildRuntimes(runtimes []*Runtime) error {
+	for _, rt := range runtimes {
+		if controllerHasActiveRuntimeWork(rt.Server.ctl()) {
+			return busyErr("busy.global_rebuild", "cannot change a global runtime setting while a pane has active work")
+		}
+	}
+	return nil
 }
 
 func (rt *Runtime) view() RuntimeView {

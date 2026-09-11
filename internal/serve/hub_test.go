@@ -132,6 +132,9 @@ func TestHubTreeListsWorkspaceSessionsAndMarksOpenOnes(t *testing.T) {
 	if got := byPath[open]; got.RuntimeID != rt.ID {
 		t.Fatalf("open session runtimeId = %q, want %q", got.RuntimeID, rt.ID)
 	}
+	if byPath[open].UpdatedAt <= 0 || byPath[idle].UpdatedAt <= 0 {
+		t.Fatalf("session timestamps were not exposed: open=%d idle=%d", byPath[open].UpdatedAt, byPath[idle].UpdatedAt)
+	}
 	if got, ok := byPath[idle]; !ok || got.RuntimeID != "" {
 		t.Fatalf("idle session = %+v, want it listed with no runtime", got)
 	}

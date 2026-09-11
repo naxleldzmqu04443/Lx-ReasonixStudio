@@ -17,6 +17,7 @@ import (
 	goruntime "runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v2"
@@ -28,6 +29,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"reasonix/desktop/internal/update"
+	"reasonix/internal/appidentity"
 	"reasonix/internal/boot"
 	"reasonix/internal/config"
 	"reasonix/internal/event"
@@ -47,8 +49,9 @@ import (
 // than reaching the controller.
 // Must match the name and path SsePort uses when it detects the Wails runtime.
 const (
-	wailsEventName = "rx:event"
-	replayPath     = "/rx-replay"
+	wailsEventName      = "rx:event"
+	replayPath          = "/rx-replay"
+	reasonixWindowClass = "ReasonixStudioCustomWindow"
 	// Must match runtimePrefix in internal/serve and the frontend's pane base.
 	runtimePrefix = "/rt/"
 )
@@ -66,7 +69,7 @@ var apiPaths = map[string]bool{
 	"/workspace": true, "/workspaces": true,
 	"/mcp": true, "/skills": true, "/capability-scope": true, "/account": true, "/hooks": true,
 	"/memory": true, "/network": true, "/shell": true, "/todos": true, "/providers": true,
-	"/changes": true, "/attachments": true, "/drop": true, "/roles": true,
+	"/changes": true, "/attachments": true, "/attachments/preview": true, "/drop": true, "/roles": true,
 	"/themes": true, "/extensions": true, "/plugins": true, "/surfaces": true,
 	"/welcome": true, "/appearance": true,
 	"/permissions": true, "/sandbox": true, "/storage": true, "/usage": true,
@@ -130,6 +133,18 @@ func main() {
 
 func run() error {
 	ctx := context.Background()
+	// Establish the taskbar identity before Wails creates its first window. The
+	// standalone PowerShell-hosted image viewer applies the same Studio-only ID,
+	// so Windows groups it under this black icon without borrowing the blue icon
+	// associated with the separate Reasonix desktop application.
+	if err := appidentity.ApplyIDToCurrentProcess(reasonixStudioAppUserModelID); err != nil {
+		slog.Warn("studio: apply Windows application identity", "err", err)
+	}
+	if executable, executableErr := os.Executable(); executableErr == nil {
+		if err := appidentity.RepairOwnedShortcutsWithID(filepath.Dir(executable), reasonixStudioAppUserModelID); err != nil {
+			slog.Warn("studio: repair Windows shortcut identity", "err", err)
+		}
+	}
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -201,7 +216,7 @@ func run() error {
 		// landed on. Sizing a visible window makes the correction a flicker.
 		StartHidden: true,
 		Mac:         &mac.Options{TitleBar: mac.TitleBarHiddenInset(), Appearance: mac.DefaultAppearance},
-		Windows:     &windows.Options{Theme: windows.SystemDefault},
+		Windows:     &windows.Options{Theme: windows.SystemDefault, WindowClassName: reasonixWindowClass},
 		MinWidth:    760,
 		MinHeight:   480,
 		Menu:        appMenu(),
@@ -214,6 +229,9 @@ func run() error {
 			shell.mu.Lock()
 			shell.ctx = ctx
 			shell.mu.Unlock()
+			if err := applyWindowIcon(); err != nil {
+				slog.Warn("studio: apply Windows taskbar icon", "err", err)
+			}
 			applyDockIcon()
 			// Before anything is drawn: a window that does not fit takes its own
 			// title bar off-screen on Windows, and with it the way to move it.
@@ -223,6 +241,11 @@ func run() error {
 			for _, rt := range hub.Runtimes() {
 				shell.startPump(rt)
 			}
+			icon := startTray(shell)
+			shell.mu.Lock()
+			shell.icon = icon
+			shell.mu.Unlock()
+			shell.background.Store(icon != nil && cfg.DesktopCloseBehavior() == "background")
 		},
 		AssetServer: &assetserver.Options{
 			Assets: assets,
@@ -234,7 +257,16 @@ func run() error {
 		// one; see closing.go. OnShutdown stays as the backstop for exits that
 		// never pass the close button (a signal, a quit from the dock menu).
 		OnBeforeClose: shell.beginClose,
-		OnShutdown:    func(context.Context) { hub.Shutdown() },
+		OnShutdown: func(context.Context) {
+			shell.mu.Lock()
+			icon := shell.icon
+			shell.icon = nil
+			shell.mu.Unlock()
+			if icon != nil {
+				icon.close()
+			}
+			hub.Shutdown()
+		},
 	})
 }
 
@@ -284,7 +316,9 @@ type App struct {
 	// Text for the native panels this shell opens. Read once at launch from the
 	// desktop interface language; the kernel's own catalogue is a different
 	// setting and must not be swapped out for this.
-	say i18n.Messages
+	say        i18n.Messages
+	background atomic.Bool
+	icon       statusIcon
 
 	mu    sync.Mutex
 	pumps map[string]context.CancelFunc
@@ -301,8 +335,13 @@ func windowNotifications(cfg *config.Config) func(event.Sink) event.Sink {
 		return func(sink event.Sink) event.Sink { return sink }
 	}
 	sender := notify.NewPlatformSender()
+	notificationConfig := cfg.Notifications
+	// Completion is visibility-aware and dynamic in the reader. The generic
+	// sink cannot know which pane is on screen and would notify even while the
+	// user watches that exact answer finish (and would duplicate the badge path).
+	notificationConfig.TurnDone = false
 	return func(sink event.Sink) event.Sink {
-		return notify.NewSink(sink, sender, cfg.Notifications)
+		return notify.NewSink(sink, sender, notificationConfig)
 	}
 }
 

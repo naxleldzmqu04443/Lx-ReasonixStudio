@@ -44,12 +44,15 @@ func (s *Server) registerAppearanceRoutes(mux *http.ServeMux) {
 type appearanceView struct {
 	// Interface language: "zh", "en", or "" to follow the machine. It is not
 	// the language the model answers in — that follows each message you write.
-	Language  string         `json:"language,omitempty"`
-	Zoom      float64        `json:"zoom,omitempty"`
-	ReadSize  float64        `json:"readSize,omitempty"`
-	FontUI    string         `json:"fontUi,omitempty"`
-	FontMono  string         `json:"fontMono,omitempty"`
-	Wallpaper *wallpaperView `json:"wallpaper,omitempty"`
+	Language                       string         `json:"language,omitempty"`
+	Zoom                           float64        `json:"zoom,omitempty"`
+	ReadSize                       float64        `json:"readSize,omitempty"`
+	FontUI                         string         `json:"fontUi,omitempty"`
+	FontMono                       string         `json:"fontMono,omitempty"`
+	ImageInputEnabled              bool           `json:"imageInputEnabled"`
+	ShowImageEnabled               bool           `json:"showImageEnabled"`
+	CompletionNotificationsEnabled bool           `json:"completionNotificationsEnabled"`
+	Wallpaper                      *wallpaperView `json:"wallpaper,omitempty"`
 }
 
 type wallpaperView struct {
@@ -66,8 +69,8 @@ func appearanceDir() string {
 	return filepath.Join(config.MemoryUserDir(), "appearance")
 }
 
-func viewOf(a config.AppearanceConfig, language string) appearanceView {
-	out := appearanceView{Language: language, Zoom: a.Zoom, ReadSize: a.ReadSize, FontUI: a.FontUI, FontMono: a.FontMono}
+func viewOf(a config.AppearanceConfig, language string, imageInputEnabled, showImageEnabled, completionNotificationsEnabled bool) appearanceView {
+	out := appearanceView{Language: language, Zoom: a.Zoom, ReadSize: a.ReadSize, FontUI: a.FontUI, FontMono: a.FontMono, ImageInputEnabled: imageInputEnabled, ShowImageEnabled: showImageEnabled, CompletionNotificationsEnabled: completionNotificationsEnabled}
 	if a.Wallpaper.File != "" {
 		out.Wallpaper = &wallpaperView{
 			URL:     "/appearance/wallpaper/" + a.Wallpaper.File,
@@ -86,28 +89,48 @@ func (s *Server) appearance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, viewOf(cfg.Desktop.Appearance, cfg.DesktopLanguage()))
+	writeJSON(w, viewOf(cfg.Desktop.Appearance, cfg.DesktopLanguage(), cfg.DesktopImageInputEnabled(), cfg.DesktopShowImageEnabled(), cfg.Notifications.Enabled && cfg.Notifications.TurnDone))
 }
 
 // Sizes are clamped rather than rejected: a value out of range is a slider
 // that got away, and refusing the whole save would lose the rest of it.
 func (s *Server) saveAppearance(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Language string  `json:"language"`
-		Zoom     float64 `json:"zoom"`
-		ReadSize float64 `json:"readSize"`
-		FontUI   string  `json:"fontUi"`
-		FontMono string  `json:"fontMono"`
-		Opacity  float64 `json:"opacity"`
-		Dim      float64 `json:"dim"`
-		FocusX   float64 `json:"focusX"`
-		FocusY   float64 `json:"focusY"`
+		Language                       string  `json:"language"`
+		Zoom                           float64 `json:"zoom"`
+		ReadSize                       float64 `json:"readSize"`
+		FontUI                         string  `json:"fontUi"`
+		FontMono                       string  `json:"fontMono"`
+		ImageInputEnabled              *bool   `json:"imageInputEnabled"`
+		ShowImageEnabled               *bool   `json:"showImageEnabled"`
+		CompletionNotificationsEnabled *bool   `json:"completionNotificationsEnabled"`
+		Opacity                        float64 `json:"opacity"`
+		Dim                            float64 `json:"dim"`
+		FocusX                         float64 `json:"focusX"`
+		FocusY                         float64 `json:"focusY"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		badBody(w)
 		return
 	}
 	edit := config.LoadForEdit(config.UserConfigPath())
+	imageInputWasEnabled := edit.DesktopImageInputEnabled()
+	imageInputChanging := body.ImageInputEnabled != nil && imageInputWasEnabled != *body.ImageInputEnabled
+	showImageWasEnabled := edit.DesktopShowImageEnabled()
+	showImageChanging := body.ShowImageEnabled != nil && showImageWasEnabled != *body.ShowImageEnabled
+	runtimeChanging := imageInputChanging || showImageChanging
+	if runtimeChanging && currentModelRef(s.ctl()) != "" {
+		var err error
+		if s.hub != nil {
+			err = s.hub.canRebuildAllInPlace()
+		} else if controllerHasActiveRuntimeWork(s.ctl()) {
+			err = busyErr("busy.global_rebuild", "cannot change a global runtime setting while a pane has active work")
+		}
+		if err != nil {
+			writeErr(w, http.StatusConflict, err)
+			return
+		}
+	}
 	// "" is a real answer here — it means follow the machine — so an unknown
 	// value is dropped to that rather than kept.
 	switch strings.ToLower(strings.TrimSpace(body.Language)) {
@@ -121,6 +144,16 @@ func (s *Server) saveAppearance(w http.ResponseWriter, r *http.Request) {
 	a.ReadSize = clampOrZero(body.ReadSize, 10, 26)
 	a.FontUI = sanitizeFamily(body.FontUI)
 	a.FontMono = sanitizeFamily(body.FontMono)
+	if body.ImageInputEnabled != nil {
+		_ = edit.SetDesktopImageInputEnabled(*body.ImageInputEnabled)
+	}
+	if body.ShowImageEnabled != nil {
+		_ = edit.SetDesktopShowImageEnabled(*body.ShowImageEnabled)
+	}
+	if body.CompletionNotificationsEnabled != nil {
+		edit.Notifications.Enabled = *body.CompletionNotificationsEnabled
+		edit.Notifications.TurnDone = true
+	}
 	a.Wallpaper.Opacity = clamp01(body.Opacity)
 	a.Wallpaper.Dim = clamp01(body.Dim)
 	a.Wallpaper.FocusX = clamp01(body.FocusX)
@@ -129,7 +162,18 @@ func (s *Server) saveAppearance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, viewOf(edit.Desktop.Appearance, edit.DesktopLanguage()))
+	if runtimeChanging && currentModelRef(s.ctl()) != "" {
+		if s.hub != nil {
+			if err := s.hub.rebuildAllInPlace(r.Context()); err != nil {
+				writeErr(w, http.StatusConflict, err)
+				return
+			}
+		} else if err := s.rebuildInPlace(r.Context()); err != nil {
+			writeErr(w, http.StatusConflict, err)
+			return
+		}
+	}
+	writeJSON(w, viewOf(edit.Desktop.Appearance, edit.DesktopLanguage(), edit.DesktopImageInputEnabled(), edit.DesktopShowImageEnabled(), edit.Notifications.Enabled && edit.Notifications.TurnDone))
 }
 
 func (s *Server) uploadWallpaper(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +214,7 @@ func (s *Server) uploadWallpaper(w http.ResponseWriter, r *http.Request) {
 	if prev != "" && prev != name {
 		_ = os.Remove(filepath.Join(appearanceDir(), prev))
 	}
-	writeJSON(w, viewOf(edit.Desktop.Appearance, edit.DesktopLanguage()))
+	writeJSON(w, viewOf(edit.Desktop.Appearance, edit.DesktopLanguage(), edit.DesktopImageInputEnabled(), edit.DesktopShowImageEnabled(), edit.Notifications.Enabled && edit.Notifications.TurnDone))
 }
 
 func (s *Server) clearWallpaper(w http.ResponseWriter, r *http.Request) {

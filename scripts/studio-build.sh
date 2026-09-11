@@ -3,8 +3,10 @@
 #
 # Studio has no wails.json, so this drives `go build` directly rather than the
 # Wails CLI, and packages the NSIS installer itself (see docs/STUDIO_RELEASE.md).
-# What is still missing without it is the versioninfo stamp and a windows/arm64
-# .syso. The Wails build tags are required either way: without them the shell
+# Windows resources are stamped after the cross-build so the executable, task
+# switcher and shortcuts all use the current Studio icon instead of whichever
+# stale .syso happened to be present. The Wails build tags are required either
+# way: without them the shell
 # opens a "will not build without the correct build tags" dialog at runtime
 # instead of failing to compile, so a missing tag ships silently.
 #
@@ -75,6 +77,19 @@ build_shell() {
 	if [ "$goos" != darwin ]; then
 		(cd "$ROOT/desktop" && GOOS="$goos" GOARCH="$goarch" go build \
 			-trimpath -tags "$tags" -ldflags "$ldflags" -o "$out" ./next)
+		if [ "$goos" = windows ]; then
+			local numver="${version#v}"
+			numver="${numver%%-*}"
+			[[ "$numver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || numver="0.0.0"
+			echo "==> stamp Windows icon and version resources"
+			(cd "$ROOT/desktop" && go run ./cmd/windows-resource \
+				-exe "$out" \
+				-icon "$ROOT/desktop/next/build/windows/appicon.ico" \
+				-version "$numver" \
+				-description "Reasonix Studio" \
+				-internal-name "ReasonixStudio" \
+				-original-filename "$BINNAME.exe")
+		fi
 		return
 	fi
 	# Left alone, clang targets the *builder's* OS, so a release built on a

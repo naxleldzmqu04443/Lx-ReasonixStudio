@@ -10,7 +10,7 @@ package provider
 func ModelMessages(msgs []Message) []Message { return projectMessages(msgs, false) }
 
 // ProjectionMessages is ModelMessages for a stored projection, except that
-// ToolExecution survives: a projection is also the next compaction's input, and
+// local tool metadata survives: a projection is also the next compaction's input, and
 // only that record says a tool call failed. Stripping it here would leave the
 // pass after next unable to classify the failure, so the strip belongs at the
 // provider boundary, which every request path already crosses.
@@ -19,7 +19,7 @@ func ProjectionMessages(msgs []Message) []Message { return projectMessages(msgs,
 func projectMessages(msgs []Message, keepExecution bool) []Message {
 	needsCopy := false
 	for _, m := range msgs {
-		if m.LocalOnly || m.RawContent != "" || m.ProviderContent != "" || m.DecisionReceipt != nil || len(m.DecisionReceipts) > 0 || (m.ToolExecution != nil && !keepExecution) {
+		if m.LocalOnly || m.RawContent != "" || m.ProviderContent != "" || m.DecisionReceipt != nil || len(m.DecisionReceipts) > 0 || (!keepExecution && (m.ToolExecution != nil || m.ImageArtifactPath != "")) {
 			needsCopy = true
 			break
 		}
@@ -40,8 +40,9 @@ func projectMessages(msgs []Message, keepExecution bool) []Message {
 		candidate.DecisionReceipt = nil
 		candidate.DecisionReceipts = nil
 		if !keepExecution {
-			// Local shell metadata must never enter provider request bytes.
+			// Local tool metadata must never enter provider request bytes.
 			candidate.ToolExecution = nil
+			candidate.ImageArtifactPath = ""
 		}
 		out = append(out, candidate)
 	}

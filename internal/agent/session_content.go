@@ -97,7 +97,7 @@ func loadSessionUserMessagesWithLimits(path string, limits sessionReplayLimits) 
 				if m.CreatedAt > 0 {
 					at = time.UnixMilli(m.CreatedAt)
 				}
-				out = append(out, SessionUserMessage{Text: m.Content, At: at})
+				out = append(out, SessionUserMessage{Text: UserMessageText(m), At: at})
 			}
 			return out, nil
 		}
@@ -115,7 +115,7 @@ func loadSessionUserMessagesWithLimits(path string, limits sessionReplayLimits) 
 		if m.CreatedAt > 0 {
 			at = time.UnixMilli(m.CreatedAt)
 		}
-		out = append(out, SessionUserMessage{Text: m.Content, At: at})
+		out = append(out, SessionUserMessage{Text: UserMessageText(m), At: at})
 	}
 	return out, nil
 }

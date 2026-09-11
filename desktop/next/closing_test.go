@@ -48,3 +48,23 @@ func TestClickingCloseAgainDoesNotCutTheSaveShort(t *testing.T) {
 		t.Error("clicking again moved the shutdown along; only the shutdown itself may")
 	}
 }
+
+func TestCloseHidesWhenTrayKeepsAppReachable(t *testing.T) {
+	hidden := make(chan struct{}, 1)
+	restore := hideWindow
+	hideWindow = func(context.Context) { hidden <- struct{}{} }
+	t.Cleanup(func() { hideWindow = restore })
+	a := &App{}
+	a.background.Store(true)
+	if !a.beginClose(context.Background()) {
+		t.Fatal("background close was allowed to exit")
+	}
+	select {
+	case <-hidden:
+	default:
+		t.Fatal("background close did not hide the window")
+	}
+	if a.closing.Load() != closeIdle {
+		t.Fatal("hiding the window started application shutdown")
+	}
+}

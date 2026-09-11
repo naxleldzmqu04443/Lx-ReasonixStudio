@@ -585,6 +585,12 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	// Register the full built-in inventory for use_capability dispatch. The
 	// provider-visible surface is narrowed later via SetProviderVisibleTools.
 	addBuiltins(reg, enabledBuiltins, writeRoots, bashSpec, bashTimeout, searchSpec, stderr, root, proxySpec, forbidReadRoots, readPathResolver, sessionGuard, managedConfig, opts.FileOverlay, opts.TerminalRunner, sessionTemp, fileWriteReceipt)
+	if !cfg.DesktopImageInputEnabled() {
+		reg.RemovePrefix("view_image")
+	}
+	if !cfg.DesktopShowImageEnabled() {
+		reg.RemovePrefix("show_image")
+	}
 	// Use the caller-supplied shared host when set, so controllers for the same
 	// workspace root reuse running MCP processes (e.g. one CodeGraph daemon
 	// instead of one per tab). Otherwise construct a private host per controller.
@@ -1809,23 +1815,25 @@ func NewProviderWithProxy(e *config.ProviderEntry, proxy netclient.ProxySpec) (p
 		// provider-kind-specific knobs. EffectiveEffort applies a configured
 		// default_effort when the user has not explicitly selected /effort.
 		Extra: map[string]any{
-			"api_key_env":        e.APIKeyEnv,
-			"api_key_source":     e.APIKeySourceLabel(),
-			"thinking":           e.Thinking,
-			"effort":             config.EffectiveEffort(e),
-			"supported_efforts":  e.SupportedEfforts,
-			"reasoning_protocol": config.ReasoningProtocolForEntry(e),
-			"max_output_tokens":  e.MaxOutputTokens,
-			"chat_url":           e.ChatURL,
-			"request_url":        e.RequestURL,
-			"headers":            e.Headers,
-			"extra_body":         e.ExtraBody,
-			"auth_header":        e.AuthHeader,
-			"proxy_spec":         proxy,
-			"vision":             config.EffectiveVision(e),
-			"vision_detail":      e.VisionDetail,
-			"web_search":         config.EffectiveWebSearch(e),
-			"mode":               e.ResponsesMode,
+			"api_key_env":           e.APIKeyEnv,
+			"api_key_source":        e.APIKeySourceLabel(),
+			"thinking":              e.Thinking,
+			"effort":                config.EffectiveEffort(e),
+			"supported_efforts":     e.SupportedEfforts,
+			"reasoning_protocol":    config.ReasoningProtocolForEntry(e),
+			"max_output_tokens":     e.MaxOutputTokens,
+			"chat_url":              e.ChatURL,
+			"request_url":           e.RequestURL,
+			"headers":               e.Headers,
+			"session_id_header":     e.SessionIDHeader,
+			"extra_body":            e.ExtraBody,
+			"auth_header":           e.AuthHeader,
+			"proxy_spec":            proxy,
+			"vision":                config.EffectiveVision(e),
+			"vision_model_explicit": config.ModelVisionConfigured(e),
+			"vision_detail":         e.VisionDetail,
+			"web_search":            config.EffectiveWebSearch(e),
+			"mode":                  e.ResponsesMode,
 			// Keep nil as nil so the responses provider can vendor-detect its
 			// default instead of accidentally treating every endpoint as stateful.
 			"stateful": e.ResponsesStateful,

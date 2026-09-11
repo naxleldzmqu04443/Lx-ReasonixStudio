@@ -8,6 +8,7 @@ import { useIme } from "./ime";
 import { countLines, pasteIsLong, planTone, planVerb } from "./intake";
 import { useIntake } from "./useIntake";
 import type { Dropped } from "./filedrop";
+import { useImageQuoteInbox } from "./ImagePreview";
 
 // 从紧到松排，和闸门环的缺口一个方向。「不打扰」在内核是 permission.Deny：
 // 它比「询问」更严，不是更松 —— 排在询问前面才不会被读反。
@@ -45,6 +46,10 @@ interface Props {
   port: AgentPort;
   status: SessionStatus | null;
   running: boolean;
+  imageInputEnabled: boolean;
+  // Only the empty/non-empty edge matters to the workspace indicator. Keeping
+  // that edge here avoids lifting every keystroke into the whole app.
+  onDraft: (hasText: boolean) => void;
   // Resolves false when the line never left, so what was typed comes back
   // rather than being lost to a refusal the user could not have prevented.
   onSubmit: (text: string) => Promise<boolean>;
@@ -86,12 +91,13 @@ function releaseChip(c: Chip) {
 let chipSeq = 0;
 const chipId = () => `c${++chipSeq}`;
 
-export function Composer({ port, status, running, onSubmit, onChanged, onError }: Props) {
+export function Composer({ port, status, running, imageInputEnabled, onDraft, onSubmit, onChanged, onError }: Props) {
   const [text, setText] = useState("");
   // The caret decides which token is being completed, so it is state here
   // rather than something read off the element when a menu happens to open.
   const [caret, setCaret] = useState(0);
   const [shots, setShots] = useState<Chip[]>([]);
+  const quoteInbox = useImageQuoteInbox();
   const picker = useRef<HTMLInputElement>(null);
   const [models, setModels] = useState<ModelEntry[]>([]);
   const [switching, setSwitching] = useState(false);
@@ -103,6 +109,38 @@ export function Composer({ port, status, running, onSubmit, onChanged, onError }
   useEffect(() => {
     port.models().then(setModels).catch(() => setModels([]));
   }, [port]);
+
+  const hasDraft = text.trim().length > 0;
+  useEffect(() => {
+    onDraft(hasDraft);
+    return () => onDraft(false);
+  }, [hasDraft, onDraft]);
+
+  useEffect(() => {
+    if (imageInputEnabled) return;
+    setShots((prev) => {
+      const kept = prev.filter((c) => c.k !== "image" || c.a.image === false);
+      prev.filter((c) => !kept.includes(c)).forEach(releaseChip);
+      return kept;
+    });
+  }, [imageInputEnabled]);
+
+  useEffect(() => {
+    if (!quoteInbox?.queued.length) return;
+    const incoming = quoteInbox.queued;
+    quoteInbox.consume();
+    void Promise.all(incoming.map(async (a) => {
+      try {
+        const { dataUrl } = await port.attachmentPreview(a.path);
+        return { a, url: dataUrl };
+      } catch {
+        return { a, url: undefined };
+      }
+    })).then((added) => setShots((prev) => [
+      ...prev,
+      ...added.map(({ a, url }) => ({ k: "image" as const, id: chipId(), a, url })),
+    ])).catch(onError);
+  }, [quoteInbox, port, onError]);
 
   // A drop lands where the caret is, and the handler that receives it was built
   // once — so the position it reads has to be a ref, not the render's copy.
@@ -145,7 +183,16 @@ export function Composer({ port, status, running, onSubmit, onChanged, onError }
   const send = () => {
     const v = text.trim();
     if (!v && shots.length === 0) return;
-    const refs = shots.flatMap((c) => (c.k === "image" ? [c.a.ref] : []));
+    const refs = shots.flatMap((c) => {
+      if (c.k !== "image") return [];
+      const a = c.a;
+      if (!a.imageId || !a.imageIndex) return [a.ref];
+      const name = (a.name || a.path.split(/[\\/]/).pop() || "image").replace(/["<>]/g, "_");
+      const marker = a.referenced
+        ? `[referenced_image img_index="${a.imageIndex}" ref_index="${a.refIndex || 0}" image_id="${a.imageId}" name="${name}"]`
+        : `[user_image img_index="${a.imageIndex}" image_id="${a.imageId}" name="${name}"]`;
+      return [`${a.ref} ${marker}`];
+    });
     const pastes = shots.flatMap((c) => (c.k === "paste" ? [c.body] : []));
     const line = [[...refs, v].filter(Boolean).join(" "), ...pastes].filter(Boolean).join("\n\n");
     type("", 0);
@@ -176,14 +223,17 @@ export function Composer({ port, status, running, onSubmit, onChanged, onError }
 
   const attach = useCallback(
     (blobs: File[]) => {
-      if (blobs.length === 0) return;
-      Promise.all(blobs.map((b) => port.attach(b, b.name).then((a) => ({ a, url: previewURL(b) }))))
+      if (!imageInputEnabled || blobs.length === 0) return;
+      Promise.all(blobs.map((b) => port.attach(b, b.name).then((a) => ({
+        a: { ...a, imageIndex: quoteInbox?.register(a.path, `upload:${a.path}`) },
+        url: previewURL(b),
+      }))))
         .then((added) =>
           setShots((prev) => [...prev, ...added.map(({ a, url }) => ({ k: "image" as const, id: chipId(), a, url }))]),
         )
         .catch(onError);
     },
-    [port, onError],
+    [port, onError, imageInputEnabled, quoteInbox],
   );
 
   // A dropped file is referenced where it lives. Copying it in is what let a
@@ -196,7 +246,7 @@ export function Composer({ port, status, running, onSubmit, onChanged, onError }
         .dropRefs(paths)
         .then((refs) => {
           const took = refs.flatMap((r) =>
-            r.ref
+            r.ref && (imageInputEnabled || r.image === false)
               ? [{ k: "image" as const, id: chipId(), a: { path: r.path ?? "", ref: r.ref, image: r.image } }]
               : [],
           );
@@ -206,7 +256,7 @@ export function Composer({ port, status, running, onSubmit, onChanged, onError }
         })
         .catch(onError);
     },
-    [port, onError],
+    [port, onError, imageInputEnabled],
   );
 
   const readIn = useCallback(
@@ -364,7 +414,7 @@ export function Composer({ port, status, running, onSubmit, onChanged, onError }
           const images = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
           if (images.length > 0) {
             e.preventDefault();
-            attach(images);
+            if (imageInputEnabled) attach(images);
             return;
           }
           const body = e.clipboardData.getData("text/plain");
@@ -424,30 +474,34 @@ export function Composer({ port, status, running, onSubmit, onChanged, onError }
       <div className="row" data-busy={switching ? "" : undefined}>
         {/* 拖进来和粘贴都走同一条路，但那两个都得先有一张图在手边。点开系统
             选择器是唯一不需要预备动作的入口。 */}
-        <input
-          ref={picker}
-          type="file"
-          accept="image/*"
-          multiple
-          hidden
-          onChange={(e) => {
-            attach([...(e.target.files ?? [])].filter((f) => f.type.startsWith("image/")));
-            // 同一张图再选一次也要能进来，所以每次用完清空。
-            e.target.value = "";
-          }}
-        />
-        <button
-          className="mode plain attach"
-          title={t("添加图片　也可以直接拖进来或粘贴")}
-          aria-label={t("添加图片")}
-          onClick={() => picker.current?.click()}
-        >
-          <span className="ic" aria-hidden="true">
-            <svg viewBox="0 0 16 16">
-              <path d="M8 4.3v7.4M4.3 8h7.4" />
-            </svg>
-          </span>
-        </button>
+        {imageInputEnabled && (
+          <>
+            <input
+              ref={picker}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={(e) => {
+                attach([...(e.target.files ?? [])].filter((f) => f.type.startsWith("image/")));
+                // 同一张图再选一次也要能进来，所以每次用完清空。
+                e.target.value = "";
+              }}
+            />
+            <button
+              className="mode plain attach"
+              title={t("添加图片　也可以直接拖进来或粘贴")}
+              aria-label={t("添加图片")}
+              onClick={() => picker.current?.click()}
+            >
+              <span className="ic" aria-hidden="true">
+                <svg viewBox="0 0 16 16">
+                  <path d="M8 4.3v7.4M4.3 8h7.4" />
+                </svg>
+              </span>
+            </button>
+          </>
+        )}
         <Picker
           className="mode"
           place="bottom"

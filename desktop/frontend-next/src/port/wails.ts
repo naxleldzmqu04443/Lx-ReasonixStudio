@@ -14,6 +14,10 @@ export interface WailsBind {
         GoToVersion?: (version: string) => Promise<void>;
         SavePluginExport?: (name: string) => Promise<{ path: string; required: string[] }>;
         SaveText?: (name: string, content: string) => Promise<string>;
+        OpenImagePreview?: (runtimeId: string, path: string) => Promise<boolean>;
+        CopyImage?: (runtimeId: string, path: string) => Promise<boolean>;
+        NotifyCompletion?: (title: string) => Promise<void>;
+        SetUnreadCount?: (count: number) => Promise<void>;
       };
     };
   };

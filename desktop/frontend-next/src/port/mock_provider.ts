@@ -88,7 +88,10 @@ export class MockProvider extends MockBoundary {
       p.name === edit.name
         ? {
             ...p, models: edit.models, default: edit.default, visionModels: edit.vision,
-            contextWindow: edit.contextWindow, headers: edit.headers, extraBody: edit.extraBody,
+            contextWindow: edit.contextWindow, maxOutputTokens: edit.maxOutputTokens,
+            thinking: edit.thinking as ProviderEntry["thinking"], modelOverrides: edit.modelOverrides,
+            reasoningProtocol: edit.reasoningProtocol, headers: edit.headers,
+            sessionIdHeader: edit.sessionIdHeader, extraBody: edit.extraBody,
           }
         : p,
     );

@@ -7,6 +7,8 @@ var English = Messages{
 	NoConfigYet:     "No configuration found yet — let's set it up.",
 
 	PickWorkspaceTitle: "Choose a working folder — or make a new one here",
+	TrayOpen:           "Open Reasonix Studio",
+	TrayQuit:           "Quit Reasonix",
 	InitHint:           "Project memory (AGENTS.md) is generated in-session: run `reasonix`, then `/init` — the model analyzes the codebase and writes it. For configuration, use `reasonix setup`.",
 
 	ChatTip:                 "Context is kept across turns. Type 'exit' or Ctrl-D to quit.",
@@ -346,6 +348,7 @@ var English = Messages{
 	ImagesNotReadable:            "this model cannot read images — %d attached, handed to a delegated read instead",
 	ImagesNeedVisionRole:         "this model cannot read images — %d attached and going nowhere. %s can read them: assign it to the vision role in Settings › Models › Roles.",
 	ImagesDropped:                "this model cannot read images — %d attached and dropped before the request. No configured model reads images.",
+	ImagesUnfit:                  "%d attached image(s) were not sent, because no model would accept them: %s",
 	GoalPausedReason:             "paused by the user",
 	GoalPausedFmt:                "goal is paused (%s) — use /goal resume to continue",
 	GoalRuntimeFmt:               "runtime: turns %d · requests %d · tokens %d · work time %s",

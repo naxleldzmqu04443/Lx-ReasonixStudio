@@ -963,7 +963,7 @@ func TestBaseURLNormalizedForV1Messages(t *testing.T) {
 }
 
 func TestStreamSupportsBearerAuthHeaderAndCustomHeaders(t *testing.T) {
-	var gotAuth, gotAPIKey, gotVersion, gotUserAgent string
+	var gotAuth, gotAPIKey, gotVersion, gotUserAgent, gotSessionID string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/messages" {
 			t.Errorf("path = %q, want /v1/messages", r.URL.Path)
@@ -972,6 +972,7 @@ func TestStreamSupportsBearerAuthHeaderAndCustomHeaders(t *testing.T) {
 		gotAPIKey = r.Header.Get("x-api-key")
 		gotVersion = r.Header.Get("anthropic-version")
 		gotUserAgent = r.Header.Get("User-Agent")
+		gotSessionID = r.Header.Get("x-opencode-session")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, `event: message_start
 data: {"type":"message_start","message":{"usage":{"input_tokens":2,"output_tokens":0}}}
@@ -999,13 +1000,15 @@ data: {"type":"message_stop"}
 				"x-api-key":         "wrong",
 				"anthropic-version": "bad",
 			},
+			"session_id_header": "x-opencode-session",
 		},
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	ch, err := p.Stream(context.Background(), provider.Request{
-		Messages: []provider.Message{{Role: provider.RoleUser, Content: "hi"}},
+		Messages:  []provider.Message{{Role: provider.RoleUser, Content: "hi"}},
+		SessionID: "conversation-123",
 	})
 	if err != nil {
 		t.Fatalf("Stream: %v", err)
@@ -1028,6 +1031,9 @@ data: {"type":"message_stop"}
 	}
 	if gotUserAgent != "Reasonix" {
 		t.Fatalf("User-Agent = %q, want Reasonix", gotUserAgent)
+	}
+	if gotSessionID != "conversation-123" {
+		t.Fatalf("session id header = %q, want conversation-123", gotSessionID)
 	}
 	if usage == nil || usage.RequestCount != 1 {
 		t.Fatalf("usage request count = %+v, want 1", usage)

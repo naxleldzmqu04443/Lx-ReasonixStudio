@@ -9,6 +9,7 @@ export interface HistoryMessage {
   toolCalls?: { id: string; name: string; arguments?: string }[];
   toolCallId?: string;
   toolName?: string;
+  imagePath?: string;
 }
 
 // GET /checkpoints as internal/serve writes it: the snapshot the kernel took

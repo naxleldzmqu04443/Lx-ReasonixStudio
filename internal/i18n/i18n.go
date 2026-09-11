@@ -33,6 +33,8 @@ type Messages struct {
 
 	// desktop shell — native panels it opens on its own, outside the webview
 	PickWorkspaceTitle string // folder panel title; says a folder may be made here
+	TrayOpen           string
+	TrayQuit           string
 
 	// chat REPL
 	ChatTip             string // tip line under the chat banner
@@ -339,6 +341,7 @@ type Messages struct {
 	ImagesNotReadable            string
 	ImagesNeedVisionRole         string
 	ImagesDropped                string
+	ImagesUnfit                  string
 	GoalPausedReason             string
 	GoalPausedFmt                string // %s = stop cause
 	GoalRuntimeFmt               string // turns, requests, tokens, work duration

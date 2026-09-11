@@ -70,8 +70,10 @@ var acceptsDefaultSnip = map[string]bool{
 	"multi_edit":     true,
 	"notebook_edit":  true,
 	"recall":         true, // recalled transcript: head and tail are both real content, like any read
+	"show_image":     true,
 	"todo_write":     true,
 	"update_goal":    true,
+	"view_image":     true,
 	"wait":           true,
 	"write_file":     true,
 }

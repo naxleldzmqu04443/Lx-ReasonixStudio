@@ -105,6 +105,7 @@ func New(cfg provider.Config) (provider.Provider, error) {
 	vision = vision && (!officialDeepSeek || openai.DeepSeekTakesImages(cfg.Model))
 	webSearch, _ := cfg.Extra["web_search"].(bool)
 	headers, _ := cfg.Extra["headers"].(map[string]string)
+	sessionIDHeader, _ := cfg.Extra["session_id_header"].(string)
 	authHeader, _ := cfg.Extra["auth_header"].(bool)
 	maxOutputTokens, _ := cfg.Extra["max_output_tokens"].(int)
 	if maxOutputTokens <= 0 {
@@ -145,6 +146,7 @@ func New(cfg provider.Config) (provider.Provider, error) {
 		mimo:             provider.IsMiMoEndpoint(root),
 		webSearch:        webSearch,
 		headers:          cleanCustomHeaders(headers),
+		sessionIDHeader:  strings.TrimSpace(sessionIDHeader),
 		authHeader:       authHeader,
 		defaultMaxTokens: maxOutputTokens,
 		http:             httpClient, // no overall timeout; lifecycle is ctx-driven
@@ -173,6 +175,7 @@ type client struct {
 	mimo             bool   // true for MiMo — upgrades legacy tuple schemas to Draft 2020-12
 	webSearch        bool   // enable server-side web_search tool (DeepSeek Anthropic API)
 	headers          map[string]string
+	sessionIDHeader  string
 	authHeader       bool // send Authorization: Bearer instead of Anthropic's x-api-key header
 	defaultMaxTokens int
 	http             *http.Client
@@ -308,6 +311,9 @@ func (c *client) Stream(ctx context.Context, req provider.Request) (<-chan provi
 		}
 		httpReq.Header.Set("anthropic-version", anthropicVersion)
 		applyCustomHeaders(httpReq.Header, c.headers)
+		if c.sessionIDHeader != "" && req.SessionID != "" {
+			httpReq.Header.Set(c.sessionIDHeader, req.SessionID)
+		}
 		return httpReq, nil
 	}
 	resp, err := provider.SendWithRetry(requestCtx, c.http, c.sendOpts(), newReq)

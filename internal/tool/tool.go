@@ -93,6 +93,18 @@ type ImageTool interface {
 	ExecuteWithImages(ctx context.Context, args json.RawMessage) (text string, images []string, err error)
 }
 
+// ArtifactImageTool additionally names a host-local image copy retained for
+// transcript preview. ArtifactPath is metadata and never enters tool text.
+type ArtifactImageTool interface {
+	ExecuteWithImageArtifact(ctx context.Context, args json.RawMessage) (text string, images []string, artifactPath string, err error)
+}
+
+// DisplayArtifactTool returns a durable host-local image for the transcript
+// without feeding those pixels back through the model's vision channel.
+type DisplayArtifactTool interface {
+	ExecuteWithDisplayArtifact(ctx context.Context, args json.RawMessage) (text string, artifactPath string, err error)
+}
+
 // PlanModeClassifier is an optional capability a Tool may implement to declare
 // its stance on running during the planning phase. It is deliberately distinct
 // from ReadOnly(): a tool can be side-effect-free yet belong only to the

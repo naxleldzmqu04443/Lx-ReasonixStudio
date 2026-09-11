@@ -108,6 +108,7 @@ func (a *Agent) selectDiagnosticLines(ctx context.Context, content string) ([]in
 			{Role: provider.RoleUser, Content: numbered.String()},
 		},
 		MaxTokens:   diagnosisMaxOutTokens,
+		SessionID:   BranchID(a.sess.path),
 		Temperature: provider.OptionalTemperature(a.temperature),
 	})
 	if err != nil {

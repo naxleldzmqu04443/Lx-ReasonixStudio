@@ -41,7 +41,7 @@ const APPROVALS: [ApprovalMode, string, string][] = [
   ["yolo", "全放行", "不问了。只在你完全信任这个工作区时用"],
 ];
 
-type Section = "session" | "model" | "tools" | "hooks" | "ext" | "network" | "memory" | "usage" | "storage" | "account" | "versions" | "appearance" | "advanced";
+type Section = "session" | "model" | "tools" | "hooks" | "ext" | "network" | "memory" | "usage" | "storage" | "account" | "versions" | "appearance" | "custom" | "advanced";
 
 // What still lives in the old desktop app. Bots are not on the roadmap, so
 // they are not a promise to keep here either. Signing in and reading
@@ -65,6 +65,7 @@ const NAV: [Section, string][] = [
   ["account", "账号"],
   ["versions", "版本"],
   ["appearance", "外观"],
+  ["custom", "自定义"],
   ["advanced", "高级"],
 ].filter(([id]) => id !== "advanced" || ELSEWHERE.length > 0) as [Section, string][];
 
@@ -249,6 +250,7 @@ export function Settings({ port, status, theme, onTheme, contrast, onContrast, w
     account: acct === null ? "" : acct.signedIn ? (acct.user?.label ?? t("已登录")) : t("未登录"),
     versions: "",
     appearance: t(SCHEMES.find(([id]) => id === theme)?.[1] ?? ""),
+    custom: "",
     advanced: ELSEWHERE.length ? `${ELSEWHERE.length}` : "",
   };
   const danger = (id: Section) =>
@@ -586,6 +588,44 @@ export function Settings({ port, status, theme, onTheme, contrast, onContrast, w
             <Appearance port={port} theme={theme} onTheme={onTheme} contrast={contrast} onContrast={onContrast} weight={weight} onWeight={onWeight} reloadThemes={reloadThemes} look={look} onLook={onLook} />
           )}
 
+          {at === "custom" && (
+            <Group title={t("自定义")}>
+              <div className="lrow">
+                <span className="tx">
+                  <span className="lb">{t("图片输入")}</span>
+                  <span className="ds">{t("允许发送图片，并允许 AI 主动使用 view_image 检查本地图片。")}</span>
+                </span>
+                <Switch
+                  on={look.imageInputEnabled !== false}
+                  label={t("图片输入")}
+                  onClick={() => onLook({ ...look, imageInputEnabled: look.imageInputEnabled === false })}
+                />
+              </div>
+              <div className="lrow">
+                <span className="tx">
+                  <span className="lb">{t("允许 AI 主动显示图片")}</span>
+                  <span className="ds">{t("允许 AI 仅在有需要的时候，使用 show_image 在会话中展示图片。中途切换开关，会导致当前会话的前缀缓存失效。")}</span>
+                </span>
+                <Switch
+                  on={look.showImageEnabled !== false}
+                  label={t("允许 AI 主动显示图片")}
+                  onClick={() => onLook({ ...look, showImageEnabled: look.showImageEnabled === false })}
+                />
+              </div>
+              <div className="lrow">
+                <span className="tx">
+                  <span className="lb">{t("任务完成通知")}</span>
+                  <span className="ds">{t("当窗口在后台时，任务完成会发送系统通知，并闪烁图标。")}</span>
+                </span>
+                <Switch
+                  on={look.completionNotificationsEnabled === true}
+                  label={t("任务完成通知")}
+                  onClick={() => onLook({ ...look, completionNotificationsEnabled: look.completionNotificationsEnabled !== true })}
+                />
+              </div>
+            </Group>
+          )}
+
           {at === "advanced" && (
             <Group title={t("还不在这一版里")} hint={t("每一项都需要自己的界面，做半个不如先说清楚它现在在哪。")}>
               {ELSEWHERE.map((x) => (
@@ -621,4 +661,3 @@ function Group({
     </section>
   );
 }
-

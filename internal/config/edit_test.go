@@ -783,7 +783,7 @@ func TestEffectiveVisionDoesNotInferCustomMimoProxy(t *testing.T) {
 	}
 }
 
-func TestEffectiveVisionRejectsOfficialDeepSeekOverridesButPreservesCustomGateways(t *testing.T) {
+func TestEffectiveVisionHonorsOfficialDeepSeekOverridesAndCustomGateways(t *testing.T) {
 	for _, endpoint := range []struct {
 		kind    string
 		baseURL string
@@ -804,14 +804,14 @@ func TestEffectiveVisionRejectsOfficialDeepSeekOverridesButPreservesCustomGatewa
 			visionOverride:    &visionOn,
 			ReasoningProtocol: ReasoningProtocolDeepSeek,
 		}
-		if CanConfigureVision(official) {
-			t.Fatalf("official DeepSeek endpoint %q must not allow vision configuration", endpoint.baseURL)
+		if !CanConfigureVision(official) {
+			t.Fatalf("official DeepSeek endpoint %q must allow vision configuration", endpoint.baseURL)
 		}
-		if EffectiveVision(official) {
-			t.Fatalf("official DeepSeek endpoint %q must remain text-only", endpoint.baseURL)
+		if !EffectiveVision(official) {
+			t.Fatalf("official DeepSeek endpoint %q must honor an explicit override", endpoint.baseURL)
 		}
-		if ExplicitModelVision(official) {
-			t.Fatalf("official DeepSeek endpoint %q must not expose ignored vision metadata as usable", endpoint.baseURL)
+		if !ExplicitModelVision(official) {
+			t.Fatalf("official DeepSeek endpoint %q must expose explicit vision metadata", endpoint.baseURL)
 		}
 		if !official.HasVisionModel("deepseek-v4-pro") {
 			t.Fatalf("official DeepSeek endpoint %q lost persisted vision metadata instead of ignoring it", endpoint.baseURL)
@@ -825,8 +825,8 @@ func TestEffectiveVisionRejectsOfficialDeepSeekOverridesButPreservesCustomGatewa
 		Model:        "deepseek-v5-vision",
 		VisionModels: []string{"deepseek-v5-vision"},
 	}
-	if EffectiveVision(future) {
-		t.Fatal("a future model name must not bypass the official DeepSeek wire constraint")
+	if !EffectiveVision(future) {
+		t.Fatal("an explicitly selected future vision model must be usable")
 	}
 
 	visionOn := true
@@ -843,8 +843,8 @@ func TestEffectiveVisionRejectsOfficialDeepSeekOverridesButPreservesCustomGatewa
 	if !ok {
 		t.Fatal("ResolveModel did not find explicit future DeepSeek model")
 	}
-	if EffectiveVision(overridden) {
-		t.Fatal("model_overrides vision=true must not bypass the official DeepSeek wire constraint")
+	if !EffectiveVision(overridden) {
+		t.Fatal("model_overrides vision=true must be authoritative")
 	}
 
 	custom := &ProviderEntry{

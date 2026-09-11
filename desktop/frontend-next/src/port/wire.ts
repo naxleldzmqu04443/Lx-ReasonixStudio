@@ -100,6 +100,7 @@ export interface Tool {
   removed?: number;
   profile?: Profile;
   execution?: Execution;
+  imagePath?: string;
 }
 
 // Only prefixChangeReasons is omitempty on the wire; the rest always arrive, so

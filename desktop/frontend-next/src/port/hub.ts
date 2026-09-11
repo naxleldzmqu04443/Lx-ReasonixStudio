@@ -16,6 +16,7 @@ export interface TreeSession {
   name: string;
   title?: string;
   turns?: number;
+  updatedAt?: number;
   // Set when a pane already drives this transcript: the sidebar focuses that
   // pane rather than opening a second writer for one file.
   runtimeId?: string;
@@ -48,6 +49,7 @@ export interface HubPort {
   open(req: { root?: string; sessionPath?: string }): Promise<RuntimeView>;
   close(id: string): Promise<void>;
   tree(): Promise<TreeWorkspace[]>;
+  sessionDetail(path: string): Promise<string>;
   addWorkspace(path: string): Promise<TreeWorkspace>;
   removeWorkspace(path: string): Promise<void>;
   removeSession(path: string): Promise<void>;
@@ -129,6 +131,11 @@ export class SseHub implements HubPort {
 
   tree() {
     return this.get<TreeWorkspace[]>("/tree");
+  }
+
+  async sessionDetail(path: string) {
+    const out = await this.get<{ detail: string }>(`/tree/sessions/detail?path=${encodeURIComponent(path)}`);
+    return out.detail;
   }
 
   addWorkspace(path: string) {

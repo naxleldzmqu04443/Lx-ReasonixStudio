@@ -22,6 +22,8 @@
 | `multi_edit` | false | 对单个文件原子应用多个编辑。 |
 | `notebook_edit` | false | 编辑 Jupyter notebook 的单个 cell。 |
 | `read_file` | true | 按可分页的行号格式读取文本文件。 |
+| `view_image` | true | 读取本地 PNG、JPEG、GIF 或 WebP 图片，并把视觉内容直接插入支持图片的当前模型上下文。 |
+| `show_image` | true | 仅在用户确有必要查看时展示已有本地图片；只负责展示，不分析图片，也不把图片像素回传给模型。 |
 | `recall` | true | 按压缩摘要「折叠工作索引」里的 #n 地址取回被折叠的对话片段；文件与代码应重新读取，recall 用于无法重建的内容（用户原话、不该重跑的命令输出）。每次压缩重置取回预算，超额整体拒绝而非截断。 |
 | `todo_write` | true | 记录并替换当前工作的结构化任务列表。 |
 | `wait` | true | 等待后台 job 完成并返回最终输出。 |

@@ -53,12 +53,6 @@ func DeepSeekTakesImages(model string) bool {
 	return deepSeekImageModels[strings.ToLower(strings.TrimSpace(model))]
 }
 
-// visionReachesModel folds the host question into the model one, so a caller
-// carries a single boolean instead of the pair.
-func visionReachesModel(officialDeepSeek bool, model string) bool {
-	return !officialDeepSeek || DeepSeekTakesImages(model)
-}
-
 // detailAccepted reports whether this image_url detail hint reaches the wire.
 // "original" is DeepSeek's fourth level, measured 2026-08-21; OpenAI's API has
 // no such variant, so widening the clamp for everyone would turn a setting that

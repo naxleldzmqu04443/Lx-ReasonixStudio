@@ -52,6 +52,8 @@ func CoreProviderToolNames() []string {
 		"kill_shell",
 		"wait",
 		"read_file",
+		"view_image",
+		"show_image",
 		"edit_file",
 		"write_file",
 		"compress",

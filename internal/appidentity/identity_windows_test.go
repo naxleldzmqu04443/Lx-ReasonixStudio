@@ -23,6 +23,7 @@ func TestOwnedShortcutTargetCoversStableAndVersionedEntries(t *testing.T) {
 		{filepath.Join(root, "reasonix-launcher.exe"), true},
 		{filepath.Join(root, "Reasonix.exe"), true},
 		{filepath.Join(root, "reasonix-desktop.exe"), true},
+		{filepath.Join(root, "reasonix-studio.exe"), true},
 		{filepath.Join(root, "versions", "v1.20.0", "reasonix-desktop.exe"), true},
 		{filepath.Join(root, "versions", "v1.20.0", "reasonix-cli.exe"), false},
 		{filepath.Join(`D:\Apps`, "Reasonix", "reasonix-launcher.exe"), false},

@@ -79,7 +79,7 @@ func TestOfficialDeepSeekProviderWideVisionInputMatchesTextOnlyRequest(t *testin
 	}
 }
 
-func TestOfficialDeepSeekExplicitModelVisionInputMatchesTextOnlyRequest(t *testing.T) {
+func TestOfficialDeepSeekExplicitModelVisionEmbedsImage(t *testing.T) {
 	p, err := New(provider.Config{
 		Name:    "deepseek",
 		BaseURL: "https://api.deepseek.com",
@@ -93,8 +93,8 @@ func TestOfficialDeepSeekExplicitModelVisionInputMatchesTextOnlyRequest(t *testi
 		t.Fatalf("New: %v", err)
 	}
 	c := p.(*client)
-	if c.vision {
-		t.Fatal("explicit model-scoped vision must not bypass the official DeepSeek endpoint guard")
+	if !c.vision {
+		t.Fatal("explicit model-scoped vision must override the automatic endpoint allowlist")
 	}
 
 	textOnly := provider.Request{Messages: []provider.Message{{
@@ -112,12 +112,25 @@ func TestOfficialDeepSeekExplicitModelVisionInputMatchesTextOnlyRequest(t *testi
 	if err != nil {
 		t.Fatalf("marshal image request: %v", err)
 	}
-	if !bytes.Equal(imageBody, textBody) {
-		t.Fatalf("explicit official DeepSeek image request changed provider-visible bytes:\ntext:  %s\nimage: %s", textBody, imageBody)
+	if bytes.Equal(imageBody, textBody) || !strings.Contains(string(imageBody), "image_url") {
+		t.Fatalf("explicit official DeepSeek image request did not include image content: %s", imageBody)
 	}
 }
 
-func TestOfficialDeepSeekDoesNotInjectToolResultImages(t *testing.T) {
+func TestOfficialDeepSeekExplicitVisionDisableOverridesCatalog(t *testing.T) {
+	p, err := New(provider.Config{
+		Name: "deepseek", BaseURL: "https://api.deepseek.com", Model: "deepseek-v4-flash-vision-exp",
+		Extra: map[string]any{"vision": false, "vision_model_explicit": true},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if p.(*client).vision {
+		t.Fatal("an explicit image-input disable must override the automatic catalog")
+	}
+}
+
+func TestOfficialDeepSeekExplicitVisionInjectsToolResultImages(t *testing.T) {
 	p, err := New(provider.Config{
 		Name:    "deepseek",
 		BaseURL: "https://api.deepseek.com/v1",
@@ -143,22 +156,15 @@ func TestOfficialDeepSeekDoesNotInjectToolResultImages(t *testing.T) {
 	imageMessages := append([]provider.Message(nil), plainMessages...)
 	imageMessages[2].Images = []string{"data:image/png;base64,AAAA"}
 	req := p.(*client).buildRequest(provider.Request{Messages: imageMessages})
-	if len(req.Messages) != 3 {
-		t.Fatalf("messages = %d, want 3 without an injected image message", len(req.Messages))
+	if len(req.Messages) != 4 {
+		t.Fatalf("messages = %d, want 4 with an injected image message", len(req.Messages))
 	}
 	body, err := json.Marshal(req)
 	if err != nil {
 		t.Fatalf("marshal request: %v", err)
 	}
-	if strings.Contains(string(body), "image_url") || strings.Contains(string(body), "base64,AAAA") {
-		t.Fatalf("official DeepSeek request leaked tool image payload: %s", body)
-	}
-	plainBody, err := json.Marshal(p.(*client).buildRequest(provider.Request{Messages: plainMessages}))
-	if err != nil {
-		t.Fatalf("marshal plain request: %v", err)
-	}
-	if !bytes.Equal(body, plainBody) {
-		t.Fatalf("official DeepSeek tool image metadata changed provider-visible bytes:\nplain: %s\nimage: %s", plainBody, body)
+	if !strings.Contains(string(body), "image_url") || !strings.Contains(string(body), "base64,AAAA") {
+		t.Fatalf("official DeepSeek request did not include tool image payload: %s", body)
 	}
 }
 

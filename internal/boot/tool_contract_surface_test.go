@@ -23,9 +23,11 @@ func unifiedBootToolNames() []string {
 		"kill_shell",
 		"read_file",
 		"recall",
+		"show_image",
 		"todo_write",
 		"update_goal",
 		"use_capability",
+		"view_image",
 		"wait",
 		"write_file",
 	}
@@ -88,7 +90,9 @@ model = "x"
 			for name, want := range map[string]bool{
 				"bash":           false,
 				"read_file":      true,
+				"show_image":     true,
 				"use_capability": true,
+				"view_image":     true,
 			} {
 				got, ok := readOnly[name]
 				if !ok {

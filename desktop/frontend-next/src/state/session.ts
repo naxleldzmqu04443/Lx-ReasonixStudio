@@ -706,7 +706,7 @@ export function fromHistory(msgs: HistoryMessage[]): { items: Item[]; plan: Plan
       const at = m.toolCallId === undefined ? undefined : calls.get(m.toolCallId);
       if (at !== undefined) {
         const prev = out[at] as Extract<Item, { t: "tool" }>;
-        out[at] = { ...prev, tool: { ...prev.tool, output: m.content } };
+		out[at] = { ...prev, tool: { ...prev.tool, output: m.content, imagePath: m.imagePath } };
       }
     }
   }

@@ -4,7 +4,7 @@ import { t } from "../i18n";
 // Wails serves the window over a custom scheme on macOS and Linux, so those two
 // hosts are not a secure context and navigator.clipboard is undefined there.
 // execCommand is deprecated and is still the only path they have.
-async function write(text: string) {
+export async function writeClipboardText(text: string) {
   if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text);
   const carrier = document.createElement("textarea");
   carrier.value = text;
@@ -25,7 +25,7 @@ export function CopyButton({ text }: { text: string }) {
 
   const copy = () => {
     if (timer.current !== null) window.clearTimeout(timer.current);
-    write(text)
+	writeClipboardText(text)
       .then(() => setState("done"))
       .catch(() => setState("failed"))
       .finally(() => { timer.current = window.setTimeout(() => setState("idle"), 1600); });

@@ -460,6 +460,17 @@ func (c *Config) DesktopDisplayMode() string {
 	}
 }
 
+// DesktopImageInputEnabled defaults to true for compatibility with existing
+// installations. A pointer distinguishes an absent legacy setting from an
+// explicit user opt-out.
+func (c *Config) DesktopImageInputEnabled() bool {
+	return c == nil || c.Desktop.ImageInputEnabled == nil || *c.Desktop.ImageInputEnabled
+}
+
+func (c *Config) DesktopShowImageEnabled() bool {
+	return c == nil || c.Desktop.ShowImageEnabled == nil || *c.Desktop.ShowImageEnabled
+}
+
 // DesktopConversationWidth returns the normalized desktop conversation width.
 // Unknown and missing values fall back to standard for backward compatibility.
 func (c *Config) DesktopConversationWidth() string {
@@ -1338,8 +1349,12 @@ type ProviderEntry struct {
 	PresetID      string            `toml:"preset_id"`      // curated preset provenance: UI dedupe, and the vetting a wire contract reads.
 	PresetVersion int               `toml:"preset_version"` // curated preset schema version for future migrations.
 	Headers       map[string]string `toml:"headers"`        // optional extra HTTP headers for compatible gateways; secrets should stay in api_key_env.
-	ExtraBody     map[string]any    `toml:"extra_body"`     // optional extra top-level JSON request body fields for OpenAI-compatible gateways.
-	AuthHeader    bool              `toml:"auth_header"`    // for Anthropic-compatible gateways that expect Authorization: Bearer instead of x-api-key.
+	// SessionIDHeader, when non-empty, receives this conversation's stable branch
+	// ID on every model request. The value is runtime metadata and is never added
+	// to the prompt or transcript.
+	SessionIDHeader string         `toml:"session_id_header"`
+	ExtraBody       map[string]any `toml:"extra_body"`  // optional extra top-level JSON request body fields for OpenAI-compatible gateways.
+	AuthHeader      bool           `toml:"auth_header"` // for Anthropic-compatible gateways that expect Authorization: Bearer instead of x-api-key.
 	// ResponsesMode selects the Responses API context strategy. Empty preserves
 	// vendor detection; DeepSeek is stateless while compatible endpoints may use
 	// stateful previous_response_id continuation.

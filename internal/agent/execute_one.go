@@ -648,6 +648,7 @@ func (a *Agent) finishToolExecution(ctx context.Context, plan *toolCallPlan) too
 
 	var result string
 	var images []string
+	var artifactPath string
 	var err error
 	// A call that was authorized under reader classification carries that
 	// basis into dispatch: the MCP execution layer re-verifies it linearizably
@@ -682,6 +683,10 @@ func (a *Agent) finishToolExecution(ctx context.Context, plan *toolCallPlan) too
 			execution.MutationRisk == tool.ShellMutationMayHaveCompleted {
 			execution.MutationRisk = tool.ShellMutationUnknown
 		}
+	} else if it, ok := runTool.(tool.DisplayArtifactTool); ok {
+		result, artifactPath, err = it.ExecuteWithDisplayArtifact(cctx, runArgs)
+	} else if it, ok := runTool.(tool.ArtifactImageTool); ok {
+		result, images, artifactPath, err = it.ExecuteWithImageArtifact(cctx, runArgs)
 	} else if it, ok := runTool.(tool.ImageTool); ok {
 		result, images, err = it.ExecuteWithImages(cctx, runArgs)
 	} else {
@@ -737,7 +742,7 @@ func (a *Agent) finishToolExecution(ctx context.Context, plan *toolCallPlan) too
 	body, bound, truncMsg := a.boundToolOutput(result, call.Name, call.ID, call.Arguments, false)
 	out := toolOutcome{
 		output: body, images: images, bound: bound, truncMsg: truncMsg,
-		execution: execution, recoveryGeneration: recoveryGen,
+		execution: execution, artifactPath: artifactPath, recoveryGeneration: recoveryGen,
 	}
 	if truncMsg != "" {
 		out.rawOutput = result

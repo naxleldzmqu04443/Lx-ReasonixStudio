@@ -91,15 +91,16 @@ func New(cfg provider.Config) (provider.Provider, error) {
 	}
 	prefixChatURL := deepSeekPrefixChatURL(chatURL)
 	headers, _ := cfg.Extra["headers"].(map[string]string)
+	sessionIDHeader, _ := cfg.Extra["session_id_header"].(string)
 	extraBody, _ := cfg.Extra["extra_body"].(map[string]any)
 	vision, _ := cfg.Extra["vision"].(bool)
+	visionExplicit, _ := cfg.Extra["vision_model_explicit"].(bool)
 	officialDeepSeek := IsDeepSeek(cfg.BaseURL)
-	// DeepSeek's official chat API takes image parts only on the models that
-	// declare them, and the parts need no new serializer: DeepSeek documents the
-	// OpenAI image_url shape verbatim. Keep the guard here anyway — no persisted
-	// or extension-supplied capability flag may put pixels on a wire that will
-	// reject them, whatever config resolution decided upstream.
-	vision = vision && visionReachesModel(officialDeepSeek, cfg.Model)
+	// Preserve the safe catalog default, but an explicit model capability chosen
+	// by the user is authoritative even on an official vendor endpoint.
+	if officialDeepSeek && !visionExplicit {
+		vision = DeepSeekTakesImages(cfg.Model)
+	}
 	visionDetail, _ := cfg.Extra["vision_detail"].(string)
 	visionDetail = strings.ToLower(strings.TrimSpace(visionDetail))
 	if !detailAccepted(visionDetail, officialDeepSeek) {
@@ -244,6 +245,7 @@ func New(cfg provider.Config) (provider.Provider, error) {
 		chatURL:         chatURL,
 		prefixChatURL:   prefixChatURL,
 		headers:         cleanCustomHeaders(headers),
+		sessionIDHeader: strings.TrimSpace(sessionIDHeader),
 		extraBody:       cleanExtraBody(extraBody),
 		model:           normalizeModelID(cfg.BaseURL, cfg.Model),
 		deepseek:        deepseek,
@@ -283,6 +285,7 @@ type client struct {
 	chatURL         string
 	prefixChatURL   string // official DeepSeek Beta endpoint; empty for custom gateways
 	headers         map[string]string
+	sessionIDHeader string
 	extraBody       map[string]any
 	model           string
 	http            *http.Client
@@ -462,7 +465,7 @@ var bufPool = sync.Pool{
 }
 
 func (c *client) Stream(ctx context.Context, req provider.Request) (<-chan provider.Chunk, error) {
-	stream, err := c.openStream(ctx, c.chatURL, c.buildRequest(req), req.Tools)
+	stream, err := c.openStream(ctx, c.chatURL, c.buildRequest(req), req.Tools, req.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -475,7 +478,7 @@ func (c *client) Stream(ctx context.Context, req provider.Request) (<-chan provi
 	return out, nil
 }
 
-func (c *client) openStream(ctx context.Context, targetURL string, wireReq chatRequest, tools []provider.ToolSchema) (<-chan provider.Chunk, error) {
+func (c *client) openStream(ctx context.Context, targetURL string, wireReq chatRequest, tools []provider.ToolSchema, sessionID string) (<-chan provider.Chunk, error) {
 	requestCtx := provider.WithRequestAttemptCounter(ctx)
 	buf := bufPool.Get().(*bytes.Buffer)
 	buf.Reset()
@@ -496,6 +499,9 @@ func (c *client) openStream(ctx context.Context, targetURL string, wireReq chatR
 		applyAPIKeyHeader(httpReq.Header, c.baseURL, c.apiKey())
 		httpReq.Header.Set("Accept", "text/event-stream")
 		applyCustomHeaders(httpReq.Header, c.headers)
+		if c.sessionIDHeader != "" && sessionID != "" {
+			httpReq.Header.Set(c.sessionIDHeader, sessionID)
+		}
 		return httpReq, nil
 	}
 	resp, err := provider.SendWithRetry(requestCtx, c.http, c.sendOpts(), newReq)
@@ -580,7 +586,7 @@ func (c *client) streamWithPrefixContinuation(ctx context.Context, req provider.
 		}
 
 		prefixReq := c.buildPrefixRequest(req, fullText.String(), fullReasoning.String())
-		next, err := c.openStream(ctx, c.prefixChatURL, prefixReq, req.Tools)
+		next, err := c.openStream(ctx, c.prefixChatURL, prefixReq, req.Tools, req.SessionID)
 		if err != nil {
 			emitUsageAndDone(ctx, out, totalUsage)
 			return

@@ -551,6 +551,7 @@ func (a *Agent) summarize(ctx context.Context, region []provider.Message, instru
 			{Role: provider.RoleUser, Content: renderTranscript(region)},
 		},
 		MaxTokens:   maxOut,
+		SessionID:   BranchID(a.sess.path),
 		Temperature: provider.OptionalTemperature(a.temperature),
 	}
 	if budget, clipped, budgetErr := a.effectiveOutputBudget(req); budgetErr != nil {

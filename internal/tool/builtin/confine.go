@@ -139,6 +139,7 @@ func ConfineWriters(roots []string, guard SessionDataGuard, managed ManagedConfi
 func ConfineReaders(forbidRoots []string) []tool.Tool {
 	rs := realRoots(forbidRoots)
 	return []tool.Tool{
+		viewImage{forbidRoots: rs},
 		readFile{forbidRoots: rs},
 		listDir{forbidRoots: rs},
 		globTool{forbidRoots: rs},

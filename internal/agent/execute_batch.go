@@ -20,6 +20,7 @@ type toolOutcome struct {
 	output       string
 	rawOutput    string // full original when different from output
 	images       []string
+	artifactPath string // stable local preview metadata; never model-visible
 	blocked      bool
 	errMsg       string
 	bound        event.OutputBound
@@ -303,6 +304,7 @@ func (a *Agent) executeBatch(ctx context.Context, turn *turnRuntime, calls []pro
 			Bound:        o.bound,
 			DurationMs:   durations[i],
 			Execution:    toEventShellExecution(o.execution, durations[i]),
+			ImagePath:    o.artifactPath,
 		}
 		if startedAt[i] > 0 {
 			tr.StartedAt = startedAt[i]

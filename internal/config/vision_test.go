@@ -21,18 +21,15 @@ func TestVisionDeclaredSeparatesNoFromNobodySaid(t *testing.T) {
 		t.Fatal("ticking the model in the panel is what settles it, and it did not")
 	}
 
-	// An endpoint the kernel refuses images for has been answered, by the kernel.
+	// An unconfigured official endpoint is also undecided: the user can explicitly
+	// declare a newer model before the built-in catalog knows about it.
 	deepseek := &ProviderEntry{Name: "deepseek", Kind: "openai", BaseURL: "https://api.deepseek.com", Model: "deepseek-v4"}
-	if EffectiveVision(deepseek) || !VisionDeclared(deepseek) {
-		t.Fatal("the kernel's own refusal is a settled answer, not a silence")
+	if EffectiveVision(deepseek) || VisionDeclared(deepseek) {
+		t.Fatal("an unconfigured DeepSeek model must stay off without being locked")
 	}
 }
 
-// One DeepSeek endpoint now serves a model that reads images beside models that
-// reject them, so the kernel's refusal is the model's and not the host's. The
-// panel has to say so per row: a connection-wide answer speaks for models it was
-// never asked about, and it would lock the one model that works.
-func TestDeepSeekVisionIsAnsweredPerModel(t *testing.T) {
+func TestDeepSeekVisionCanBeDecidedPerModel(t *testing.T) {
 	entry := func(model string) *ProviderEntry {
 		return &ProviderEntry{
 			Name: "deepseek", Kind: "openai", BaseURL: "https://api.deepseek.com", Model: model,
@@ -40,24 +37,20 @@ func TestDeepSeekVisionIsAnsweredPerModel(t *testing.T) {
 		}
 	}
 
-	seeing := entry("deepseek-v4-flash-vision-exp")
-	if !CanConfigureVision(seeing) {
-		t.Fatal("the declared image-taking model must be configurable")
-	}
-	if !EffectiveVision(seeing) {
-		t.Fatal("ticking it in the panel must settle it, as it does anywhere else")
-	}
-
-	for _, model := range []string{"deepseek-v4-flash", "deepseek-v4-pro"} {
-		if CanConfigureVision(entry(model)) {
-			t.Fatalf("%s takes text only; ticking it must stay a dead switch", model)
+	for _, model := range []string{"deepseek-v4-flash-vision-exp", "deepseek-v4-flash", "deepseek-v4-pro", "deepseek-v5-vision"} {
+		configured := entry(model)
+		if !CanConfigureVision(configured) || !EffectiveVision(configured) || !VisionDeclared(configured) {
+			t.Fatalf("an explicit image declaration for %s must be authoritative", model)
 		}
 	}
 
-	// The vendor's list is the declaration. A model id containing "vision" is a
-	// word, and matching it would enable pixels for an endpoint that rejects them.
-	if CanConfigureVision(entry("deepseek-v5-vision")) {
-		t.Fatal("a name is not a capability declaration")
+	auto := &ProviderEntry{Name: "deepseek", Kind: "openai", BaseURL: "https://api.deepseek.com", Model: "deepseek-v4-flash-vision-exp"}
+	if !EffectiveVision(auto) || !VisionDeclared(auto) {
+		t.Fatal("the built-in DeepSeek image model must remain enabled by default")
+	}
+	auto.VisionModels = []string{}
+	if EffectiveVision(auto) || !VisionDeclared(auto) || !ModelVisionConfigured(auto) {
+		t.Fatal("an explicit image-input disable must override the built-in catalog")
 	}
 
 	// A gateway that reimplements the wire is still the user's call to make.

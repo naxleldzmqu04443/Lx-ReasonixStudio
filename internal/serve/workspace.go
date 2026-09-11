@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"reasonix/internal/boot"
@@ -67,18 +66,20 @@ func Workspaces() []string {
 	return out
 }
 
-// rememberWorkspace adds dir to the remembered list, newest first. A folder
-// already on the list keeps its position: the sidebar renders this order, and
-// re-sorting it on every open makes the tree jump under the pointer.
+// rememberWorkspace moves dir to the head of the remembered list. Opening a
+// conversation already moves its workspace to the top of the live tree; saving
+// the same order keeps the next launch from visibly resetting that decision.
 func rememberWorkspace(dir string) {
 	if dir == "" {
 		return
 	}
 	existing := Workspaces()
-	if slices.Contains(existing, dir) {
-		return
+	paths := []string{dir}
+	for _, path := range existing {
+		if path != dir {
+			paths = append(paths, path)
+		}
 	}
-	paths := append([]string{dir}, existing...)
 	if len(paths) > workspaceRecentMax {
 		paths = paths[:workspaceRecentMax]
 	}

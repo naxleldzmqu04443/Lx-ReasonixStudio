@@ -2,6 +2,7 @@ import type { Checkpoint, RewindPlan, RewindResult, RewindScope } from "../../po
 import type { Item } from "../../state/session";
 import { RewindControl } from "./RewindControl";
 import { t } from "../../i18n";
+import { ImageThumbnail, imageAttachmentRefs } from "../ImagePreview";
 
 export function UserCard({
   item,
@@ -16,6 +17,12 @@ export function UserCard({
   onCommitRewind?: (planId: string) => Promise<RewindResult>;
   onUndoRewind?: (transactionId: string) => Promise<void>;
 }) {
+  const images = imageAttachmentRefs(item.text);
+  const markers = [...item.text.matchAll(/\[(?:user_image|referenced_image)\b([^\]]*)\]/g)].map((m) => m[1]);
+  const imageNames = markers.map((marker) => marker.match(/\bname="([^"]*)"/)?.[1]);
+  // A quote of a quote continues to point at the selected original occurrence.
+  const imageIndexes = markers.map((marker) => Number(marker.match(/\bref_index="(\d+)"/)?.[1] || marker.match(/\bimg_index="(\d+)"/)?.[1] || 0));
+  const displayText = item.text.replace(/\s*\[(?:user_image|referenced_image)\b[^\]]*\]/g, "").trim();
   return (
     // data-item is the rail's anchor: it jumps by block first, then finds the
     // message itself once that block has mounted.
@@ -35,7 +42,8 @@ export function UserCard({
           )}
         </div>
         <div className="out">
-          <div className="txt">{item.text}</div>
+          <div className="txt">{displayText}</div>
+          {images.length > 0 && <div className="image-thumbs">{images.map((path, index) => <ImageThumbnail key={path} path={path} name={imageNames[index]} imageIndex={imageIndexes[index]} occurrenceKey={`${item.id}:${path}`} />)}</div>}
         </div>
       </div>
     </div>

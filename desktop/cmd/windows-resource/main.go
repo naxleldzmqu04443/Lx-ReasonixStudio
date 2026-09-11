@@ -1,7 +1,8 @@
 // Command windows-resource stamps Reasonix branding and metadata into a Windows
-// support executable after it has been built. Wails already uses the same
-// winres library for the desktop executable; keeping the support binaries on the
-// same resource path avoids generic Explorer, shortcut, and taskbar icons.
+// executable after it has been built. Studio uses it for the main executable;
+// the classic desktop line also uses it for support binaries. Keeping every
+// binary on the same resource path avoids generic Explorer, switcher, shortcut,
+// and taskbar icons.
 package main
 
 import (
@@ -22,6 +23,9 @@ import (
 const (
 	companyName = "Reasonix"
 	copyright   = "Copyright © 2026 Reasonix Contributors"
+	// Wails loads its window icon from resource 3. Resource 1 remains the
+	// conventional executable icon used by Explorer and shortcuts.
+	wailsIconID = 3
 )
 
 type resourceOptions struct {
@@ -93,6 +97,9 @@ func stampExecutable(opts resourceOptions) error {
 	rs := winres.ResourceSet{}
 	if err := rs.SetIcon(winres.ID(1), ico); err != nil {
 		return fmt.Errorf("set icon: %w", err)
+	}
+	if err := rs.SetIcon(winres.ID(wailsIconID), ico); err != nil {
+		return fmt.Errorf("set Wails window icon: %w", err)
 	}
 	rs.SetManifest(winres.AppManifest{
 		Identity: winres.AssemblyIdentity{
@@ -175,6 +182,9 @@ func verifyResources(executable []byte, opts resourceOptions, numericVersion [4]
 	}
 	if _, err := rs.GetIcon(winres.ID(1)); err != nil {
 		return fmt.Errorf("application icon: %w", err)
+	}
+	if _, err := rs.GetIcon(winres.ID(wailsIconID)); err != nil {
+		return fmt.Errorf("Wails window icon: %w", err)
 	}
 	manifest := rs.Get(winres.RT_MANIFEST, winres.ID(1), winres.LCIDDefault)
 	if len(manifest) == 0 || !bytes.Contains(manifest, []byte(`requestedExecutionLevel level="asInvoker"`)) {

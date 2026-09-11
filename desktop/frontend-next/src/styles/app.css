@@ -643,7 +643,11 @@
   .lbl .c { margin-left: auto; letter-spacing: 0; font-variant-numeric: tabular-nums }
 
   /* ── 左：工作区 ────────────────────────────────────────────────────── */
-  .rail { border-right: 1px solid var(--hair); display: flex; flex-direction: column; min-height: 0 }
+  .rail {
+    --rail-bg: color-mix(in srgb, var(--surface) 96%, var(--text));
+    border-right: 1px solid var(--hair); background: var(--rail-bg);
+    display: flex; flex-direction: column; min-height: 0;
+  }
   .rail-hd { display: flex; align-items: center; gap: 8px; padding: 14px 13px 7px; flex: none }
   .rail-hd .lbl, .side-hd .lbl { flex: 1 }
   .side-hd { display: flex; align-items: center; gap: 8px; padding: 14px 14px 2px; flex: none }
@@ -1116,6 +1120,127 @@
     padding: 7px 11px; background: color-mix(in srgb, var(--text) 5%, transparent);
     border-left: 2px solid var(--text); border-radius: 0 var(--r-sm) var(--r-sm) 0;
   }
+
+  /* Pictures remain part of the conversation instead of disappearing behind
+     an @path. A sent image is recognisable at a glance; tool inspection stays
+     deliberately lighter as a Codex-style text action. */
+  .image-thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px }
+  .image-thumb {
+    display: block; width: min(180px, 42vw); height: 108px; padding: 0;
+    overflow: hidden; border: 1px solid var(--hair); border-radius: var(--r-md);
+    background: color-mix(in srgb, var(--surface) 76%, transparent); cursor: zoom-in;
+    box-shadow: 0 7px 20px rgba(0, 0, 0, .16);
+  }
+  .image-thumb img { display: block; width: 100%; height: 100%; object-fit: cover }
+  .image-thumb:hover { border-color: color-mix(in srgb, var(--net) 62%, var(--hair)) }
+  .image-thumb:focus-visible, .view-image-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+  .view-image-result { display: grid; gap: 3px; min-width: 0 }
+  .view-image-main { display: flex; align-items: center; min-width: 0; gap: 7px }
+  .view-image-link {
+    min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 7px;
+    border: 0; padding: 2px 0; background: transparent; color: #95c9f9;
+    cursor: pointer; font: var(--w-med) var(--read)/1.45 var(--ui); text-decoration: none;
+  }
+  .view-image-link svg { width: calc(var(--read) + 2px); height: calc(var(--read) + 2px); flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round }
+  .view-image-link:hover { text-decoration: underline; text-underline-offset: 3px }
+  .view-image-sep { flex: none; color: inherit; line-height: inherit }
+  .view-image-name {
+    min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    color: inherit; font: inherit; line-height: inherit; vertical-align: baseline;
+  }
+  .view-image-meta {
+    padding-left: 19px; color: var(--ghost); font: var(--w-reg) 10.5px var(--mono);
+  }
+  .show-image-result { display: grid; justify-items: start; gap: 5px; min-width: 0 }
+  .show-image-thumb {
+    display: block; width: min(180px, 42vw); height: 108px; padding: 0;
+    overflow: hidden; border: 1px solid var(--hair); border-radius: var(--r-md);
+    background: color-mix(in srgb, var(--surface) 76%, transparent); cursor: zoom-in;
+    box-shadow: 0 7px 20px rgba(0, 0, 0, .16);
+  }
+  .show-image-thumb img { display: block; width: 100%; height: 100%; object-fit: cover }
+  .show-image-thumb:hover { border-color: color-mix(in srgb, var(--net) 62%, var(--hair)) }
+  .show-image-thumb:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+  .show-image-meta { color: var(--ghost); font: var(--w-reg) 10.5px var(--mono) }
+
+  /* Independent in-app image windows intentionally sit above every pane. The
+     layer itself ignores input, so overlapping windows do not block the rest
+     of the app outside their own bounds. */
+  .image-preview-layer { position: fixed; inset: 0; z-index: 2400; pointer-events: none }
+  .image-preview-window {
+    position: fixed; display: flex; flex-direction: column; min-width: 260px;
+    min-height: 42px; overflow: hidden; pointer-events: auto;
+    color: var(--text); border: 1px solid color-mix(in srgb, var(--text) 15%, transparent);
+    border-radius: 13px; background: color-mix(in srgb, var(--surface) 76%, transparent);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .52), 0 3px 14px rgba(0, 0, 0, .28);
+    backdrop-filter: blur(16px) saturate(.82); -webkit-backdrop-filter: blur(16px) saturate(.82);
+  }
+  .image-preview-window[data-max] { border-radius: 9px }
+  .image-preview-window[data-min] { min-width: 300px }
+  .image-preview-titlebar {
+    flex: 0 0 42px; display: flex; align-items: center; gap: 12px; min-width: 0;
+    padding-left: 14px; cursor: move; user-select: none; touch-action: none;
+    background: color-mix(in srgb, var(--surface) 54%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  }
+  .image-preview-window[data-min] .image-preview-titlebar { border-bottom: 0 }
+  .image-preview-title {
+    flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    color: color-mix(in srgb, var(--text) 88%, transparent); font: var(--w-med) 12px var(--ui);
+  }
+  .image-preview-controls { align-self: stretch; display: flex; margin-left: auto }
+  .image-preview-controls button {
+    width: 44px; height: 100%; position: relative; border: 0; padding: 0;
+    background: transparent; color: var(--muted); cursor: default;
+  }
+  .image-preview-controls button:hover { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text) }
+	.image-preview-controls button:last-child:hover { background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text) }
+  .image-preview-controls i { position: absolute; inset: 0; margin: auto; width: 11px; height: 11px }
+  .preview-min::before { content: ""; position: absolute; left: 1px; right: 1px; bottom: 1px; height: 1px; background: currentColor }
+  .preview-max { border: 1px solid currentColor }
+  .preview-restore::before, .preview-restore::after { content: ""; position: absolute; width: 7px; height: 7px; border: 1px solid currentColor }
+  .preview-restore::before { left: 3px; top: 0 }
+  .preview-restore::after { left: 0; top: 3px; background: color-mix(in srgb, var(--surface) 80%, transparent) }
+  .preview-close::before, .preview-close::after { content: ""; position: absolute; left: 5px; top: -1px; width: 1px; height: 14px; background: currentColor; transform: rotate(45deg) }
+  .preview-close::after { transform: rotate(-45deg) }
+  .image-preview-viewport {
+    position: relative; flex: 1; min-height: 0; overflow: hidden; display: grid;
+    place-items: center; background: rgba(17, 19, 23, .48); cursor: default; touch-action: none;
+  }
+  .image-preview-viewport[data-pan] { cursor: grab }
+  .image-preview-viewport[data-pan]:active { cursor: grabbing }
+  .image-preview-viewport img {
+    display: block; max-width: 100%; max-height: 100%; width: auto; height: auto;
+    object-fit: contain; transform-origin: center; user-select: none; pointer-events: none;
+    will-change: transform;
+  }
+  .image-preview-loading, .image-preview-error {
+    padding: 18px; color: var(--ghost); font: var(--w-reg) 12px var(--ui); text-align: center;
+  }
+  .image-preview-error { color: var(--warn) }
+  .image-preview-zoom {
+    position: absolute; right: 14px; bottom: 13px; padding: 5px 8px; border-radius: 7px;
+    background: rgba(12, 14, 18, .72); color: rgba(255, 255, 255, .88);
+    font: 600 11px var(--mono); opacity: 0; transform: translateY(3px);
+    transition: opacity .18s ease, transform .18s ease; pointer-events: none;
+  }
+  .image-preview-zoom[data-show] { opacity: 1; transform: translateY(0) }
+  .image-context-backdrop { position: fixed; inset: 0; z-index: 3600 }
+  .image-context-menu {
+    position: fixed; min-width: 142px; padding: 5px; border-radius: 9px;
+    border: 1px solid color-mix(in srgb, var(--text) 13%, transparent);
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    box-shadow: 0 16px 42px rgba(0, 0, 0, .42);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  }
+  .image-context-menu button {
+    width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 9px;
+    border: 0; border-radius: 6px; background: transparent; color: var(--text);
+    font: var(--w-reg) 12px var(--ui); cursor: pointer; text-align: left;
+  }
+  .image-context-menu button:hover { background: var(--overlay) }
+  .image-context-menu button:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px }
+  .image-context-menu svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round }
 
   /* 正文底下的动作行。复制入口这个窗口原来一个都没有（只能走系统右键菜单），
      所以它常驻，不跟 .stepctl 一样 hover 才浮现 —— 找不到的入口等于没加。 */
@@ -2483,6 +2608,11 @@
     flex: none; padding: 2px 8px; border: 1px solid var(--hair); border-radius: var(--r-pill);
     background: var(--surface); color: var(--ghost); font: var(--w-reg) 10px var(--ui); cursor: pointer;
   }
+  .mline .mtune { flex: none; padding: 2px 8px; border: 1px solid var(--hair); border-radius: var(--r-pill);
+    background: var(--surface); color: var(--muted); font: var(--w-reg) 10px var(--ui); cursor: pointer }
+  .mline .mtune:hover { color: var(--text); border-color: var(--ghost) }
+  .mline .mtune:disabled { opacity: .35; cursor: default }
+  .mline .mlimit { flex: none; color: var(--faint); font: var(--w-reg) 10px var(--mono) }
   .mline .vtag[aria-pressed="true"] { color: var(--deleg); background: var(--deleg-wash);
     border-color: color-mix(in srgb, var(--deleg) 32%, transparent) }
   .mline .dtag[aria-pressed="true"] { color: var(--accent); background: var(--accent-wash);
@@ -2532,9 +2662,26 @@
   .addp .fields label { display: flex; flex-direction: column; gap: 4px }
   .addp .fields label.grow { flex: 1; min-width: 150px }
   .addp .fields label.full { flex-basis: 100% }
-  /* 端点要求的额外设置：三样探测不出来的东西。每一栏底下带一句为什么，因为
-     填错它们的表现不是报错，是压缩时机不对或者请求被中转站拒掉。 */
-  .addp .fields.compat { margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--hair) }
+  .compat-toggle {
+    display: grid; grid-template-columns: 24px minmax(0, 1fr) auto 18px; align-items: center; gap: 11px;
+    width: 100%; margin-top: 14px; padding: 11px 12px; text-align: left; cursor: pointer;
+    border: 1px solid var(--border); border-radius: var(--r-sm); background: color-mix(in srgb, var(--raised) 58%, transparent);
+    color: var(--text); transition: background var(--t-line) var(--ease-out), border-color var(--t-line) var(--ease-out);
+  }
+  .compat-toggle:hover { background: var(--raised); border-color: var(--ghost) }
+  .compat-toggle[aria-expanded="true"] { border-radius: var(--r-sm) var(--r-sm) 0 0; border-color: var(--ghost); background: var(--raised) }
+  .compat-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+  .compat-icon, .compat-chevron { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+  .compat-icon { width: 21px; height: 21px; color: var(--text) }
+  .compat-copy { min-width: 0; display: flex; flex-direction: column; gap: 2px }
+  .compat-copy strong { font: var(--w-med) 12.5px var(--ui); color: var(--text) }
+  .compat-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--w-reg) 10.5px var(--ui); color: var(--faint) }
+  .compat-state { font: var(--w-reg) 10.5px var(--ui); color: var(--net); white-space: nowrap }
+  .compat-chevron { width: 17px; height: 17px; color: var(--ghost); transition: transform var(--t-line) var(--ease-out) }
+  .compat-toggle[aria-expanded="true"] .compat-chevron { transform: rotate(90deg) }
+
+  /* Compatibility fields are visibly one panel with their entry row. */
+  .addp .fields.compat { margin-top: 0; padding: 14px 12px; border: 1px solid var(--ghost); border-top: 0; border-radius: 0 0 var(--r-sm) var(--r-sm) }
   .addp .fields.compat textarea {
     padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-xs);
     background: var(--raised); color: var(--text); font: var(--w-reg) 11px/1.6 var(--mono); resize: vertical;
@@ -2543,13 +2690,31 @@
   .addp .fields.compat textarea[aria-invalid] { border-color: var(--err) }
   .addp .fields.compat .tip { font: var(--w-reg) 10.5px/1.6 var(--ui); font-style: normal; color: var(--ghost) }
   .addp .fields.compat .why { flex-basis: 100%; font: var(--w-reg) 11px var(--ui); color: var(--err) }
-  .addp .more { margin-top: 14px }
+  .session-header.full { flex-basis: 100%; display: grid; grid-template-columns: minmax(210px, auto) minmax(180px, 1fr); align-items: center; gap: 5px 12px }
+  .addp .fields label.session-header-toggle { flex-direction: row; align-items: center; gap: 8px; color: var(--text); cursor: pointer }
+  .addp .fields .session-header-toggle input {
+    appearance: none; position: relative; width: 17px; height: 17px; margin: 0; padding: 0;
+    border: 0; border-radius: 3px; background: color-mix(in srgb, var(--text) 15%, transparent);
+    cursor: pointer;
+  }
+  .addp .fields .session-header-toggle input:hover { background: color-mix(in srgb, var(--text) 23%, transparent) }
+  .addp .fields .session-header-toggle input:checked { background: var(--accent) }
+  .addp .fields .session-header-toggle input:checked::after {
+    content: ""; position: absolute; left: 5px; top: 2px; width: 4px; height: 8px;
+    border: solid var(--accent-fg); border-width: 0 2px 2px 0; transform: rotate(45deg);
+  }
+  .addp .fields .session-header-toggle span { color: var(--text); font-size: 11.5px }
+  .session-header > input:disabled { opacity: .5 }
+  .session-header > .tip { grid-column: 1 / -1 }
   .addp .fields span { font: var(--w-reg) 10.5px var(--ui); color: var(--faint) }
   .addp .fields input, .addp .fields select {
     padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--r-xs);
     background: var(--raised); color: var(--text); font: var(--w-reg) 11.5px var(--mono);
   }
   .addp .fields input:focus, .addp .fields select:focus { outline: 2px solid var(--focus); outline-offset: 1px }
+  .addp .fields .session-header-toggle input:focus { outline: 0 }
+  .addp .fields .session-header-toggle input:focus-visible { background: color-mix(in srgb, var(--text) 27%, transparent) }
+  .addp .fields .session-header-toggle input:checked:focus-visible { background: var(--accent) }
   .addp .acts { display: flex; gap: 8px; margin-top: 12px }
   .addp .act[data-primary] { border-color: var(--accent); background: var(--accent); color: var(--accent-fg) }
   .addp .act[data-primary]:disabled { border-color: var(--border); background: transparent; color: var(--ghost) }
@@ -2562,6 +2727,35 @@
     font: var(--w-reg) 11px var(--mono); white-space: nowrap;
   }
   .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: var(--raised) }
+
+  .pmodel-shade { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center;
+    padding: 24px; background: color-mix(in srgb, #000 58%, transparent); backdrop-filter: blur(2px) }
+  .pmodel-dialog { width: min(520px, calc(100vw - 48px)); border: 1px solid var(--border);
+    border-radius: var(--r-md); background: var(--surface); color: var(--text); box-shadow: var(--shadow-float) }
+  .pmodel-dialog > header { display: flex; align-items: center; padding: 13px 16px; border-bottom: 1px solid var(--hair) }
+  .pmodel-dialog > header strong { flex: 1; font: var(--w-med) 13px var(--ui) }
+  .pmodel-dialog > header button { width: 28px; height: 28px; border: 0; border-radius: var(--r-xs);
+    background: transparent; color: var(--muted); font: 20px/1 var(--ui); cursor: pointer }
+  .pmodel-dialog > header button:hover { background: var(--raised); color: var(--text) }
+  .pmodel-dialog form { display: flex; flex-direction: column; gap: 14px; padding: 16px }
+  .pmodel-dialog label { display: flex; flex-direction: column; gap: 5px }
+  .pmodel-dialog label > span { font: var(--w-reg) 11px var(--ui); color: var(--faint) }
+  .pmodel-dialog input[type="text"], .pmodel-dialog input[type="number"], .pmodel-dialog label > input:not([type]) {
+    padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--r-xs);
+    background: var(--raised); color: var(--text); font: var(--w-reg) 11.5px var(--mono) }
+  .pmodel-dialog input:focus { outline: 2px solid var(--focus); outline-offset: 1px }
+  .pmodel-dialog label i { color: var(--ghost); font: var(--w-reg) 10.5px/1.45 var(--ui); font-style: normal }
+  .pmodel-dialog label i[data-error] { color: var(--err) }
+  .pmodel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+  .pmodel-check { flex-direction: row !important; align-items: flex-start; padding: 10px;
+    border: 1px solid var(--hair); border-radius: var(--r-sm) }
+  .pmodel-check > input { margin-top: 2px }
+  .pmodel-check > span { display: flex; flex-direction: column; gap: 3px; color: var(--text) !important }
+  .pmodel-check > span strong { font: var(--w-med) 11.5px var(--ui) }
+  .pmodel-check[data-disabled] { opacity: .55 }
+  .pmodel-dialog footer { display: flex; align-items: center; gap: 8px; padding-top: 3px }
+  .pmodel-dialog footer > span { flex: 1 }
+  .pmodel-dialog .danger { color: var(--err) }
 
   .cand { padding: 10px 0; border-bottom: 1px solid var(--hair) }
   .cand-hd { display: flex; align-items: baseline; gap: 9px }
@@ -2905,6 +3099,7 @@
   .lrow .nm { flex: none; min-width: 152px; font: var(--w-reg) 11.5px var(--mono); color: var(--text) }
   .lrow .ds { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     font: var(--w-reg) 11.5px var(--ui); color: var(--muted) }
+  .prefs-main[data-sec="custom"] .lrow .ds { overflow: visible; text-overflow: clip; white-space: normal }
   .lrow .sa { margin-left: auto; flex: none }
   .lrow .sa + .sc { margin-left: 8px }
   .lrow .sc { margin-left: auto; flex: none; font: var(--w-reg) 10.5px var(--mono); color: var(--faint) }
@@ -3609,39 +3804,70 @@
   .wsnode { padding-bottom: 2px }
   .wsnode[data-missing] .wsname { color: var(--err); text-decoration: line-through }
   .wsrow {
+    --row-bg: transparent;
     position: relative; display: flex; align-items: center; gap: 6px;
-    padding: 6px 9px 6px 4px; font: var(--w-med) 12px var(--ui); color: var(--muted);
+    padding: 8px 9px 8px 4px; font: var(--w-med) 14px var(--ui); color: var(--muted);
+    cursor: pointer; border-radius: var(--r-xs); background: var(--row-bg);
   }
-  .wsrow:hover { background: var(--overlay) }
+  .wsrow:hover, .wsrow:focus-within { --row-bg: var(--overlay) }
   .wsrow[data-open] { color: var(--text) }
+  .wsrow:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
   .twist {
     flex: none; width: 17px; height: 17px; display: grid; place-items: center;
     border: 0; background: none; color: var(--ghost); cursor: pointer;
-    font: var(--w-reg) 9px/1 var(--mono);
   }
+  .twist svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linejoin: round }
+  .twist .folder-front { fill: color-mix(in srgb, currentColor 12%, var(--rail-bg)); stroke: currentColor }
+  .wsrow[data-open] .twist { color: var(--accent) }
   .twist:hover { color: var(--text) }
   .wsname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   .wscount { flex: none; font: var(--w-reg) 10px var(--mono); color: var(--ghost) }
-  .wsrow .mkbtn, .wsrow .wsdel { opacity: 0; transition: opacity .16s }
-  .wsrow:hover .mkbtn, .wsrow:hover .wsdel, .wsrow :focus-visible { opacity: 1 }
+  .wsrow .wspip { opacity: 1; background: var(--net); box-shadow: 0 0 0 2px color-mix(in srgb, var(--net) 13%, transparent) }
+  .wsrow[data-attention] .wspip { background: var(--ok); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 16%, transparent); animation: tick 1.6s ease-in-out infinite }
+  .wsrow[data-unread] .wspip { background: var(--ok); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 16%, transparent); animation: none }
+  .wsrow[data-running] .wspip { background: var(--net); box-shadow: 0 0 0 2px color-mix(in srgb, var(--net) 16%, transparent); animation: tick 1.6s ease-in-out infinite }
+  .wsactions, .sessactions {
+    position: absolute; z-index: 1; right: 4px; inset-block: 2px;
+    display: flex; align-items: center; gap: 2px; padding-left: 20px;
+    opacity: 0; pointer-events: none;
+    background: linear-gradient(90deg, transparent, var(--row-bg) 20px);
+  }
+  .wsrow:hover .wsactions, .wsrow:focus-within .wsactions,
+  .sessrow:hover .sessactions, .sessrow:focus-within .sessactions { opacity: 1; pointer-events: auto }
+  .wsnew {
+    flex: none; width: 22px; height: 22px; display: grid; place-items: center;
+    padding: 0; border: 0; border-radius: var(--r-xs); background: transparent;
+    color: var(--ghost); cursor: pointer;
+  }
+  .wsnew svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round }
+  .wsnew:hover { background: var(--border); color: var(--accent) }
+  .wsnew:disabled { opacity: .25 !important; cursor: default }
+  .wsnew[data-busy] { pointer-events: none; animation: tick 1.2s ease-in-out infinite }
 
   .sessrow {
+    --row-bg: transparent;
     position: relative; display: flex; align-items: center; gap: 7px;
-    padding: 5px 9px 5px 22px; cursor: pointer;
+    padding: 7px 9px 7px 22px; cursor: pointer;
     border-left: 2px solid transparent;
-    font: var(--w-reg) 12px var(--ui); color: var(--faint);
+    font: var(--w-reg) 14px var(--ui); color: var(--faint);
   }
-  .sessrow:hover { background: var(--overlay); color: var(--muted) }
+  .sessrow:hover, .sessrow:focus-within { --row-bg: var(--overlay); background: var(--row-bg); color: var(--muted) }
   .sessrow[data-live] { color: var(--muted) }
-  .sessrow[data-on] { background: var(--overlay); border-left-color: var(--net); color: var(--text) }
+  .sessrow[data-on] { --row-bg: var(--overlay); background: var(--row-bg); border-left-color: var(--net); color: var(--text) }
   .sessrow[data-busy] { opacity: .55; pointer-events: none }
   .sessrow .pip { flex: none; opacity: .35 }
   .sessrow[data-live] .pip { opacity: 1; background: var(--net) }
-  /* 蓝点说的是「这条会话有活着的运行时」，不等于它此刻在推理。心跳只给真正在
-     跑的那一条 —— 全局的运行状态在 .app 上，当前那条会话是 data-on。 */
-  .app[data-run="running"] .sessrow[data-on][data-live] .pip { animation: tick 1.6s ease-in-out infinite }
-  .app[data-run="halt"] .sessrow[data-on] .pip { background: var(--accent); opacity: 1 }
-  .sesstitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .sessrow[data-unread] .pip { opacity: 1; background: var(--ok); animation: none }
+  /* Every running pane pulses blue, including work continuing behind another
+     tab. Completion changes it to steady green until that pane is viewed. */
+  .sessrow[data-running] .pip { opacity: 1; background: var(--net); animation: tick 1.6s ease-in-out infinite }
+  .app[data-run="halt"] .sessrow[data-on]:not([data-unread]) .pip { background: var(--net); opacity: 1 }
+  .sesstitle { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap }
+  .sesstitle-runner { display: block; width: max-content; min-width: 100%; max-width: none; overflow: visible; text-overflow: clip; white-space: nowrap }
+  .sessrow:hover .sesstitle[data-marquee] .sesstitle-runner {
+    animation: sessmarquee var(--sess-duration, 4s) linear infinite;
+  }
+  @keyframes sessmarquee { from { transform: translateX(0) } to { transform: translateX(var(--sess-travel)) } }
   .sessmeta { flex: none; font: var(--w-reg) 10px var(--mono); color: var(--ghost) }
   /* 选中和悬停把行底换成 overlay，ghost 的余量是照默认底给的，到这里就不够了。 */
   .sessrow:hover .sessmeta, .sessrow[data-on] .sessmeta { color: var(--faint) }
@@ -3657,13 +3883,14 @@
   .sesscopies[aria-expanded="true"] { border-color: var(--warn); color: var(--warn) }
   .sessrow.sesscopy { padding-left: 34px }
   .sessrow.sesscopy .sesstitle { color: var(--ghost); font-style: italic }
-  .sessrow .wsdel, .sessrow .sessedit-btn { opacity: 0 }
-  .sessrow:hover .wsdel, .sessrow:hover .sessedit-btn,
-  .sessrow .wsdel:focus-visible, .sessrow .sessedit-btn:focus-visible { opacity: 1 }
   .sessedit-btn {
-    flex: none; width: 18px; height: 18px; display: grid; place-items: center;
+    flex: none; width: 22px; height: 22px; display: grid; place-items: center;
     border: 0; border-radius: var(--r-xs); background: transparent; color: var(--ghost);
-    font: var(--w-reg) 10px/1 var(--mono); cursor: pointer; transition: opacity .14s, color .14s;
+    cursor: pointer; transition: color .1s;
+  }
+  .sessedit-btn svg {
+    width: 16px; height: 16px; fill: none; stroke: currentColor;
+    stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round;
   }
   .sessedit-btn:hover { color: var(--accent) }
   .sessedit {
@@ -3673,29 +3900,13 @@
   }
   .sessedit:focus { outline: none }
 
-  /* 两个「＋」都常驻：新会话长在它所属的文件夹里，打开/新建项目钉在栏底。
-     hover 才出现的控件，等于大多数人永远找不到。 */
-  .newsess {
-    display: flex; align-items: center; gap: 7px; width: 100%;
-    border: 0; background: none; cursor: pointer; text-align: left;
-    font: var(--w-med) 11.5px var(--ui); color: var(--faint);
-    transition: color .14s, background .14s;
-  }
-  .newsess .plus, .paperpick .plus {
+  .paperpick .plus {
     display: grid; place-items: center; width: 13px; height: 13px; flex: none; color: var(--ghost);
   }
-  .newsess .plus svg, .paperpick .plus svg {
+  .paperpick .plus svg {
     width: 13px; height: 13px; fill: none; stroke: currentColor;
     stroke-width: 1.5; stroke-linecap: round;
   }
-  .newsess:hover { color: var(--text); background: var(--overlay) }
-  .newsess:hover .plus { color: var(--accent) }
-  .newsess:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
-  .newsess[data-busy] { opacity: .5; pointer-events: none }
-
-  /* 缩进对齐会话行，读起来就是「这个文件夹下面的一条」 */
-  .newsess { padding: 5px 9px 7px 22px }
-  .newsess:disabled { opacity: .38; cursor: default; background: none; color: var(--faint) }
 
   /* ── 外观设置里的字体与壁纸控件 ─────────────────────────────────── */
   .fontrow { display: flex; flex-direction: column; gap: 6px; width: 100% }
@@ -3777,6 +3988,18 @@
   }
   .sessmore:hover { color: var(--text); background: var(--overlay) }
   .sessmore:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
+
+  .sesstip {
+    position: fixed; z-index: 90; width: 360px; max-width: calc(100vw / var(--zoom, 1) - 16px); display: grid; gap: 5px;
+    padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--r-sm);
+    background: var(--float); color: var(--text); box-shadow: var(--shadow-float);
+    pointer-events: none;
+  }
+  .sesstip strong {
+    display: block; max-width: none; overflow: visible; text-overflow: clip;
+    white-space: normal; font: var(--w-med) 12px/1.45 var(--ui); overflow-wrap: anywhere;
+  }
+  .sesstip time { font: var(--w-reg) 10.5px var(--mono); color: var(--ghost) }
 
   /* 加项目的按钮长在分组标签的尾侧，和栏里其他东西同一种语言：没有边框，只有
      停下来时的那块底色。栏底那条描边按钮是网页表单的语气，不是这里的。 */
@@ -3883,7 +4106,11 @@
      正好压住旁边的铅笔。树里的按钮一律回到流内，并排排在行尾。 */
   .sessrow .wsdel, .wsrow .wsdel {
     position: static; top: auto; right: auto; flex: none;
-    background: transparent;
+    width: 22px; height: 22px; padding: 0; opacity: 1; background: transparent;
+  }
+  .sessrow .wsdel svg, .wsrow .wsdel svg {
+    width: 16px; height: 16px; fill: none; stroke: currentColor;
+    stroke-width: 1.25; stroke-linecap: round;
   }
   .sessrow .wsdel:hover, .wsrow .wsdel:hover { background: var(--border); color: var(--err) }
 

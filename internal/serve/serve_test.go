@@ -278,7 +278,8 @@ func TestHistoryMessagesPreserveToolDetails(t *testing.T) {
 		{Role: provider.RoleAssistant, Content: "checking", ReasoningContent: "think", ToolCalls: []provider.ToolCall{{
 			ID: "call_1", Name: "bash", Arguments: `{"command":"pwd"}`,
 		}}},
-		{Role: provider.RoleTool, Name: "bash", ToolCallID: "call_1", Content: "/tmp/project\n"},
+		{Role: provider.RoleTool, Name: "bash", ToolCallID: "call_1", Content: "/tmp/project\n",
+			ImageArtifactPath: ".reasonix/attachments/view-image.png"},
 	})
 
 	if len(got) != 3 {
@@ -292,6 +293,9 @@ func TestHistoryMessagesPreserveToolDetails(t *testing.T) {
 	}
 	if got[2].ToolCallID != "call_1" || got[2].ToolName != "bash" || got[2].Content != "/tmp/project\n" {
 		t.Fatalf("tool result details not preserved: %+v", got[2])
+	}
+	if got[2].ImagePath != ".reasonix/attachments/view-image.png" {
+		t.Fatalf("tool image artifact path not preserved: %+v", got[2])
 	}
 }
 

@@ -59,28 +59,18 @@ func modelTokenSeparator(r rune) bool {
 	return r == '-' || r == '_' || r == '.' || r == '/' || r == ':'
 }
 
-// CanConfigureVision reports whether user-supplied vision metadata may enable
-// image input for this endpoint. DeepSeek's official APIs stay authoritative
-// over persisted provider-wide flags, vision_models, and model overrides — but
-// the host serves image-taking models now, so the answer is per model rather
-// than per endpoint. Custom DeepSeek-compatible gateways remain configurable
-// because they may implement their own multimodal translation layer.
+// CanConfigureVision reports whether Settings may expose per-model image-input
+// controls. An explicit user selection is authoritative for every provider;
+// whether the remote endpoint really accepts pixels is ultimately its contract.
 func CanConfigureVision(e *ProviderEntry) bool {
-	if e == nil {
-		return false
-	}
-	if !openai.IsDeepSeek(e.BaseURL) {
-		return true
-	}
-	return openai.DeepSeekTakesImages(e.Model)
+	return e != nil
 }
 
 // EffectiveVision resolves whether the selected model accepts image input.
-// Explicit provider vision still wins for custom vision-capable gateways; the
-// MiMo endpoint heuristic is deliberately limited to known MiMo endpoints so
-// arbitrary OpenAI-compatible proxies do not get image payloads unexpectedly.
+// Explicit model metadata always wins, including on official vendor endpoints.
+// Without an explicit choice, known vendor catalogs remain safe defaults.
 func EffectiveVision(e *ProviderEntry) bool {
-	if !CanConfigureVision(e) {
+	if e == nil {
 		return false
 	}
 	if enabled, explicit := explicitModelVision(e); explicit {
@@ -88,6 +78,9 @@ func EffectiveVision(e *ProviderEntry) bool {
 	}
 	if e.Vision {
 		return true
+	}
+	if openai.IsDeepSeek(e.BaseURL) {
+		return e.VisionModels == nil && openai.DeepSeekTakesImages(e.Model)
 	}
 	return isOfficialMimoVisionEntry(e)
 }
@@ -98,14 +91,16 @@ func EffectiveVision(e *ProviderEntry) bool {
 // send pixels, and the wrong thing to tell a user, because a relay's model is
 // not text-only, it is undeclared.
 func VisionDeclared(e *ProviderEntry) bool {
-	// The kernel's own refusal is an answer, and it is a no.
-	if !CanConfigureVision(e) {
-		return true
+	if e == nil {
+		return false
 	}
 	if _, explicit := explicitModelVision(e); explicit {
 		return true
 	}
-	return e.Vision || isOfficialMimoVisionEntry(e)
+	if e.Vision || isOfficialMimoVisionEntry(e) {
+		return true
+	}
+	return openai.IsDeepSeek(e.BaseURL) && openai.DeepSeekTakesImages(e.Model)
 }
 
 // ExplicitModelVision reports whether the selected model has an explicit,
@@ -113,11 +108,24 @@ func VisionDeclared(e *ProviderEntry) bool {
 // Keep this query separate from EffectiveVision so callers can distinguish a
 // model-scoped capability from provider-wide or endpoint-inferred support.
 func ExplicitModelVision(e *ProviderEntry) bool {
-	if !CanConfigureVision(e) {
+	if e == nil {
 		return false
 	}
 	enabled, explicit := explicitModelVision(e)
 	return explicit && enabled
+}
+
+// ModelVisionConfigured distinguishes a user's explicit yes or no from an
+// unconfigured model that should still receive catalog defaults.
+func ModelVisionConfigured(e *ProviderEntry) bool {
+	if e == nil {
+		return false
+	}
+	if e.Vision {
+		return true
+	}
+	_, explicit := explicitModelVision(e)
+	return explicit
 }
 
 func explicitModelVision(e *ProviderEntry) (enabled, explicit bool) {
@@ -129,6 +137,9 @@ func explicitModelVision(e *ProviderEntry) (enabled, explicit bool) {
 	}
 	if e.HasVisionModel(e.Model) {
 		return true, true
+	}
+	if e.VisionModels != nil && !e.Vision {
+		return false, true
 	}
 	return false, false
 }

@@ -1,4 +1,4 @@
-import { Fragment, memo, useState } from "react";
+import { Fragment, memo, useRef, useState } from "react";
 import { t } from "../i18n";
 import type { HubPort, RuntimeView, TreeSession, TreeWorkspace } from "../port/hub";
 import type { Adder } from "./addws";
@@ -21,26 +21,106 @@ interface Props {
   // Which of these panes are mid-turn. A callback rather than a prop: run state
   // changes constantly and this is only ever asked at confirmation time.
   liveIds: (ids: string[]) => string[];
+  // Panes that are doing work or hold an unsent draft. Unlike liveIds this is
+  // display state, so it is subscribed and repaints the workspace pip.
+  attentionIds: Set<string>;
+  // Running is a blue pulse; unread completion is a steady green. Keeping the
+  // two sets separate prevents one workspace from saying two different things
+  // about the same active task.
+  runningIds: Set<string>;
+  unreadIds: Set<string>;
   onRename: (path: string, title: string) => void;
   onError: (e: unknown) => void;
   // 打开项目这个动作归 App —— 首启那条横幅按的是同一个它。
   adder: Adder;
 }
 
-// How many of a folder's sessions get a row before the rest are summarised.
-// The list is newest-first, so this is the recent end. A machine that has been
-// worked on for months holds thousands of these, and drawing them all put 98k
-// nodes in the sidebar — more than the transcript at 20000 turns.
-const SHOWN = 30;
+const INITIAL_SESSIONS = 5;
+const SESSION_STEP = 10;
 
-function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, onOpen, onFocus, onClose, liveIds, onRename, onError, adder }: Props) {
+interface SessionTip {
+  key: string;
+  title: string;
+  time: string;
+  top: number;
+  left: number;
+}
+
+const SESSION_TIP_WIDTH = 360;
+const SESSION_TIP_HEIGHT = 112;
+
+export function sessionTipPosition(
+  rect: Pick<DOMRect, "left" | "right" | "top">,
+  viewport: { width: number; height: number },
+  zoom: number,
+): { left: number; top: number } {
+  const scale = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const leftEdge = rect.left / scale;
+  const rightEdge = rect.right / scale;
+  const topEdge = rect.top / scale;
+  const viewWidth = viewport.width / scale;
+  const viewHeight = viewport.height / scale;
+  return {
+    left: rightEdge + SESSION_TIP_WIDTH + 16 <= viewWidth ? rightEdge + 8 : Math.max(8, leftEdge - SESSION_TIP_WIDTH - 8),
+    top: Math.max(8, Math.min(topEdge, viewHeight - SESSION_TIP_HEIGHT)),
+  };
+}
+
+function DeleteGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="m4 4 8 8M12 4l-8 8" />
+    </svg>
+  );
+}
+
+export function nextSessionLimit(current: number, total: number): number {
+  if (total <= current) return INITIAL_SESSIONS;
+  if (current <= INITIAL_SESSIONS) return Math.min(total, INITIAL_SESSIONS + SESSION_STEP);
+  return total;
+}
+
+export function sessionTime(updatedAt?: number): string {
+  if (!updatedAt) return t("时间未知");
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(updatedAt));
+}
+
+function sessionMoreLabel(current: number, total: number): string {
+  if (total <= current) return t("收起到 5 个");
+  if (current <= INITIAL_SESSIONS) return t("再显示 {n} 个", { n: Math.min(SESSION_STEP, total - current) });
+  return t("显示全部（剩余 {n} 个）", { n: total - current });
+}
+
+// A runtime has no session path until its first message is written. Keep that
+// real, open pane visible in the workspace tree instead of making the selected
+// conversation look detached from the sidebar. The runtime-id guard covers the
+// short hand-off where the refreshed tree already owns it before /runtimes has
+// returned its new path.
+export function draftRuntimesForWorkspace(
+  root: string,
+  runtimes: RuntimeView[],
+  sessions: TreeSession[],
+): RuntimeView[] {
+  const boundRuntimeIds = new Set<string>();
+  const collect = (items: TreeSession[]) => {
+    for (const session of items) {
+      if (session.runtimeId) boundRuntimeIds.add(session.runtimeId);
+      if (session.copies?.length) collect(session.copies);
+    }
+  };
+  collect(sessions);
+  return runtimes.filter((rt) => rt.root === root && !rt.sessionPath && !boundRuntimeIds.has(rt.id));
+}
+
+function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, onOpen, onFocus, onClose, liveIds, attentionIds, runningIds, unreadIds, onRename, onError, adder }: Props) {
   const [busy, setBusy] = useState("");
   const [confirm, setConfirm] = useState("");
   // Renaming is a pencil, not a double-click: a single click already opens the
   // session, so a double one would open it twice on the way to the edit.
   const [editing, setEditing] = useState("");
-  // Folders the reader asked to see in full.
-  const [whole, setWhole] = useState<Set<string>>(new Set());
+  const [sessionLimits, setSessionLimits] = useState<Record<string, number>>({});
+  const [tip, setTip] = useState<SessionTip | null>(null);
+  const sessionDetails = useRef(new Map<string, string>());
   // Conversations whose conflict copies the reader asked to see.
   const [spread, setSpread] = useState<Set<string>>(new Set());
   // The kernel refuses past its own ceiling either way; this only decides when
@@ -82,6 +162,39 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
 
   const panesOf = (root: string) => runtimes.filter((rt) => rt.root === root).map((rt) => rt.id);
 
+  const showSessionTip = (row: HTMLElement, session: TreeSession) => {
+    const label = row.querySelector<HTMLElement>(".sesstitle");
+    const runner = row.querySelector<HTMLElement>(".sesstitle-runner");
+    if (label && runner && runner.scrollWidth > label.clientWidth) {
+      label.dataset.marquee = "";
+      const travel = label.clientWidth - runner.scrollWidth;
+      label.style.setProperty("--sess-travel", `${travel}px`);
+      // Move at 180% of the old nominal reading speed, without a hover delay.
+      // Long titles still get proportionally more time than short ones.
+      label.style.setProperty("--sess-duration", `${Math.max(4, Math.abs(travel) / 28.8)}s`);
+    } else if (label) {
+      delete label.dataset.marquee;
+    }
+    const rect = row.getBoundingClientRect();
+    const zoom = Number.parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+    const position = sessionTipPosition(rect, { width: window.innerWidth, height: window.innerHeight }, zoom);
+    const fallback = session.title || session.name;
+    setTip({
+      key: session.path,
+      title: sessionDetails.current.get(session.path) || fallback,
+      time: sessionTime(session.updatedAt),
+      ...position,
+    });
+    if (!sessionDetails.current.has(session.path)) {
+      void hub.sessionDetail(session.path).then((detail) => {
+        const full = detail.trim();
+        if (!full) return;
+        sessionDetails.current.set(session.path, full);
+        setTip((current) => (current?.key === session.path ? { ...current, title: full } : current));
+      }).catch(() => {});
+    }
+  };
+
   const dropWorkspace = async (ws: TreeWorkspace) => {
     if (confirm !== ws.root) {
       setConfirm(ws.root);
@@ -113,6 +226,17 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
       if (session.runtimeId) await onClose([session.runtimeId]);
       await hub.removeSession(session.path);
       await reload();
+    } catch (e) {
+      onError(e);
+    }
+  };
+
+  const dropDraft = async (runtimeID: string) => {
+    setConfirm("");
+    try {
+      // No transcript exists yet, so deleting an unsent new session only closes
+      // its runtime. There is deliberately no filesystem delete behind it.
+      await onClose([runtimeID]);
     } catch (e) {
       onError(e);
     }
@@ -155,8 +279,16 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
         <div role="tree" aria-label={t("工作区与会话")}>
           {tree.map((ws) => {
             const shut = folded.has(ws.root);
+            const openPanes = panesOf(ws.root);
+            const draftRuntimes = draftRuntimesForWorkspace(ws.root, runtimes, ws.sessions);
+            const workspaceOpen = ws.open || openPanes.length > 0;
+            const workspaceAttention = openPanes.some((id) => attentionIds.has(id));
+            const workspaceRunning = openPanes.some((id) => runningIds.has(id));
+            const workspaceUnread = openPanes.some((id) => unreadIds.has(id));
+            const sessionLimit = sessionLimits[ws.root] ?? INITIAL_SESSIONS;
+            const moreLabel = sessionMoreLabel(sessionLimit, ws.sessions.length);
             // Only while the question is on screen: panesOf walks every runtime.
-            const doomed = confirm === ws.root ? panesOf(ws.root) : [];
+            const doomed = confirm === ws.root ? openPanes : [];
             const busyPanes = liveIds(doomed).length;
             return (
               <div className="wsnode" key={ws.root} data-missing={ws.missing ? "" : undefined}>
@@ -170,9 +302,35 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
                     onCancel={() => setConfirm("")}
                   />
                 ) : (
-                  <div className="wsrow" role="treeitem" aria-expanded={!shut} data-open={ws.open ? "" : undefined}>
-                    <button className="twist" onClick={() => onFold(ws.root, !shut)} aria-label={t(shut ? "展开" : "收起")}>
-                      {shut ? "▸" : "▾"}
+                  <div
+                    className="wsrow"
+                    role="treeitem"
+                    tabIndex={0}
+                    aria-expanded={!shut}
+                    data-open={workspaceOpen ? "" : undefined}
+                    data-attention={workspaceAttention ? "" : undefined}
+                    data-running={workspaceRunning ? "" : undefined}
+                    data-unread={workspaceUnread ? "" : undefined}
+                    onClick={() => onFold(ws.root, !shut)}
+                    onKeyDown={(ev) => {
+                      if (ev.key === "Enter" || ev.key === " ") {
+                        ev.preventDefault();
+                        onFold(ws.root, !shut);
+                      }
+                    }}
+                  >
+                    <button
+                      className="twist"
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        onFold(ws.root, !shut);
+                      }}
+                      aria-label={t(shut ? "展开" : "收起")}
+                    >
+                      <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <path className="folder-back" d="M1.8 4.4h4.4l1.2 1.4h6.8v6.8H1.8z" />
+                        {!shut && <path className="folder-front" d="M1.8 6.3h12.5l-1.4 6.3H2.8z" />}
+                      </svg>
                     </button>
                     <span className="wsname" title={ws.root}>
                       {ws.name}
@@ -180,40 +338,94 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
                     {(ws.isolated || twice.has(ws.name)) && (
                       <span className="wstag">{ws.isolated ? t("隔离") : parentOf(ws.root)}</span>
                     )}
-                    <span className="wscount">{ws.sessions.length}</span>
-                    <button
-                      className="wsdel"
-                      title={t("从列表移除（不删除任何文件）")}
-                      aria-label={t("从列表移除")}
-                      onClick={() => setConfirm(ws.root)}
-                    >
-                      ×
-                    </button>
+                    {workspaceOpen && <i className="pip wspip" aria-label={t("有已打开的会话")} />}
+                    <span className="wscount">{ws.sessions.length + draftRuntimes.length}</span>
+                    <span className="wsactions">
+                      <button
+                        className="wsnew"
+                        data-busy={busy === "new:" + ws.root ? "" : undefined}
+                        disabled={full || ws.missing}
+                        title={full ? t("最多同时开 {n} 个面板，先关掉一个", { n: maxPanes }) : t("在 {name} 下开一个新会话", { name: ws.name })}
+                        aria-label={t("新建会话")}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          void startSession(ws);
+                        }}
+                      >
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                          <path d="M3 2.5h6.5M3 2.5v11h10v-6" />
+                          <path d="m8.1 9.3.3-2 4.8-4.8 1.8 1.8-4.8 4.8z" />
+                        </svg>
+                      </button>
+                      <button
+                        className="wsdel"
+                        title={t("从列表移除（不删除任何文件）")}
+                        aria-label={t("从列表移除")}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setConfirm(ws.root);
+                        }}
+                      >
+                        <DeleteGlyph />
+                      </button>
+                    </span>
                   </div>
                 )}
 
-                {/* First inside the branch, not last: a folder with thirty
-                    conversations would otherwise hide this below a scroll, and
-                    it reads with the list, which is newest-first anyway. */}
-                {!shut && (
-                  <button
-                    className="newsess"
-                    data-busy={busy === "new:" + ws.root ? "" : undefined}
-                    disabled={full || ws.missing}
-                    title={full ? t("最多同时开 {n} 个面板，先关掉一个", { n: maxPanes }) : t("在 {name} 下开一个新会话", { name: ws.name })}
-                    onClick={() => void startSession(ws)}
-                  >
-                    <span className="plus" aria-hidden="true">
-                      <svg viewBox="0 0 16 16">
-                        <path d="M8 3.7v8.6M3.7 8h8.6" />
-                      </svg>
-                    </span>
-                    {t("新会话")}
-                  </button>
-                )}
+                {!shut &&
+                  draftRuntimes.map((rt) => {
+                    const on = rt.id === active;
+                    const draftKey = `draft:${rt.id}`;
+                    if (confirm === draftKey) {
+                      return (
+                        <Confirm
+                          key={draftKey}
+                          what={t("删除这个尚未发送的新会话？")}
+                          hint={t("没有会话记录文件，只会关闭这个标签")}
+                          go={t("删除")}
+                          danger
+                          onGo={() => void dropDraft(rt.id)}
+                          onCancel={() => setConfirm("")}
+                        />
+                      );
+                    }
+                    return (
+                      <div
+                        key={draftKey}
+                        className="sessrow"
+                        role="treeitem"
+                        aria-selected={on}
+                        data-on={on ? "" : undefined}
+                        data-live=""
+                        data-running={runningIds.has(rt.id) ? "" : undefined}
+                        data-unread={unreadIds.has(rt.id) ? "" : undefined}
+                        onClick={() => onFocus(rt.id)}
+                        title={t("新会话")}
+                      >
+                        <i className="pip" />
+                        <span className="sesstitle">
+                          <span className="sesstitle-runner">{t("新会话")}</span>
+                        </span>
+                        <span className="sessmeta">{t("空会话")}</span>
+                        <span className="sessactions">
+                          <button
+                            className="wsdel"
+                            title={t("删除这个会话")}
+                            aria-label={t("删除这个会话")}
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              setConfirm(draftKey);
+                            }}
+                          >
+                            <DeleteGlyph />
+                          </button>
+                        </span>
+                      </div>
+                    );
+                  })}
 
                 {!shut &&
-                  (whole.has(ws.root) ? ws.sessions : ws.sessions.slice(0, SHOWN)).map((session) => {
+                  ws.sessions.slice(0, sessionLimit).map((session) => {
                     const on = session.runtimeId === active;
                     if (confirm === session.path) {
                       return (
@@ -238,8 +450,12 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
                         aria-selected={on}
                         data-on={on ? "" : undefined}
                         data-live={session.runtimeId ? "" : undefined}
+                        data-running={session.runtimeId && runningIds.has(session.runtimeId) ? "" : undefined}
+                        data-unread={session.runtimeId && unreadIds.has(session.runtimeId) ? "" : undefined}
                         data-busy={busy === session.path ? "" : undefined}
                         onClick={() => void pick(ws, session)}
+                        onMouseEnter={(ev) => showSessionTip(ev.currentTarget, session)}
+                        onMouseLeave={() => setTip((current) => (current?.key === session.path ? null : current))}
                       >
                         <i className="pip" />
                         {editing === session.path ? (
@@ -265,7 +481,9 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
                             }}
                           />
                         ) : (
-                          <span className="sesstitle" title={session.title || session.name}>{session.title || session.name}</span>
+                          <span className="sesstitle">
+                            <span className="sesstitle-runner">{session.title || session.name}</span>
+                          </span>
                         )}
                         <span className="sessmeta">{session.turns ? t("{n} 轮", { n: session.turns }) : t("空会话")}</span>
                         {copies.length > 0 && (
@@ -286,28 +504,33 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
                             {`+${copies.length}`}
                           </button>
                         )}
-                        <button
-                          className="sessedit-btn"
-                          title={t("重命名")}
-                          aria-label={t("重命名这个会话")}
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            setEditing(session.path);
-                          }}
-                        >
-                          ✎
-                        </button>
-                        <button
-                          className="wsdel"
-                          title={t("删除这个会话")}
-                          aria-label={t("删除这个会话")}
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            setConfirm(session.path);
-                          }}
-                        >
-                          ×
-                        </button>
+                        <span className="sessactions">
+                          <button
+                            className="sessedit-btn"
+                            title={t("重命名")}
+                            aria-label={t("重命名这个会话")}
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              setEditing(session.path);
+                            }}
+                          >
+                            <svg viewBox="0 0 16 16" aria-hidden="true">
+                              <path d="m3 11.8.6-2.7 6.2-6.2 2.3 2.3-6.2 6.2z" />
+                              <path d="m8.8 3.9 2.3 2.3M3 13h10" />
+                            </svg>
+                          </button>
+                          <button
+                            className="wsdel"
+                            title={t("删除这个会话")}
+                            aria-label={t("删除这个会话")}
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              setConfirm(session.path);
+                            }}
+                          >
+                            <DeleteGlyph />
+                          </button>
+                        </span>
                       </div>
                       {open &&
                         copies.map((copy) =>
@@ -330,19 +553,21 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
                               onClick={() => void pick(ws, copy)}
                             >
                               <i className="pip" />
-                              <span className="sesstitle">{t("恢复副本")}</span>
+                              <span className="sesstitle"><span className="sesstitle-runner">{t("恢复副本")}</span></span>
                               <span className="sessmeta">{copy.turns ? t("{n} 轮", { n: copy.turns }) : t("空会话")}</span>
-                              <button
-                                className="wsdel"
-                                title={t("删除这个会话")}
-                                aria-label={t("删除这个会话")}
-                                onClick={(ev) => {
-                                  ev.stopPropagation();
-                                  setConfirm(copy.path);
-                                }}
-                              >
-                                ×
-                              </button>
+                              <span className="sessactions">
+                                <button
+                                  className="wsdel"
+                                  title={t("删除这个会话")}
+                                  aria-label={t("删除这个会话")}
+                                  onClick={(ev) => {
+                                    ev.stopPropagation();
+                                    setConfirm(copy.path);
+                                  }}
+                                >
+                                  <DeleteGlyph />
+                                </button>
+                              </span>
                             </div>
                           ),
                         )}
@@ -350,12 +575,17 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
                     );
                   })}
 
-                {!shut && !whole.has(ws.root) && ws.sessions.length > SHOWN && (
+                {!shut && ws.sessions.length > INITIAL_SESSIONS && (
                   <button
                     className="sessmore"
-                    onClick={() => setWhole((prev) => new Set(prev).add(ws.root))}
+                    onClick={() =>
+                      setSessionLimits((prev) => ({
+                        ...prev,
+                        [ws.root]: nextSessionLimit(sessionLimit, ws.sessions.length),
+                      }))
+                    }
                   >
-                    {t("还有 {n} 个 · 全部显示", { n: ws.sessions.length - SHOWN })}
+                    {moreLabel}
                   </button>
                 )}
               </div>
@@ -364,6 +594,13 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
           {tree.length === 0 && <div className="ws-empty">{t("还没有文件夹")}</div>}
         </div>
       </div>
+
+      {tip && (
+        <div className="sesstip" role="tooltip" style={{ top: tip.top, left: tip.left }}>
+          <strong>{tip.title}</strong>
+          <time>{tip.time}</time>
+        </div>
+      )}
 
     </>
   );

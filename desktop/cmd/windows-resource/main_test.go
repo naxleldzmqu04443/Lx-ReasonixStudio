@@ -93,6 +93,9 @@ func TestStampExecutableSupportsWindowsReleaseArchitectures(t *testing.T) {
 			if _, err := rs.GetIcon(winres.ID(1)); err != nil {
 				t.Fatalf("embedded icon: %v", err)
 			}
+			if _, err := rs.GetIcon(winres.ID(wailsIconID)); err != nil {
+				t.Fatalf("embedded Wails window icon: %v", err)
+			}
 			info, err := version.FromBytes(rs.Get(winres.RT_VERSION, winres.ID(1), version.LangDefault))
 			if err != nil {
 				t.Fatal(err)

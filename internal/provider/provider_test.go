@@ -242,7 +242,8 @@ func TestProjectionMessagesKeepsExecutionThatModelMessagesStrips(t *testing.T) {
 	stored := []Message{
 		{Role: RoleUser, Content: "task"},
 		{Role: RoleTool, ToolCallID: "c1", Name: "bash", Content: "=== RUN\n--- FAIL: TestX",
-			RawContent: "the whole log", ToolExecution: &ToolExecution{ExitCode: &exit}},
+			RawContent: "the whole log", ToolExecution: &ToolExecution{ExitCode: &exit},
+			ImageArtifactPath: ".reasonix/attachments/view-image.png"},
 		{Role: RoleTool, ToolCallID: "local", Name: "x", Content: "display only", LocalOnly: true},
 	}
 
@@ -253,6 +254,9 @@ func TestProjectionMessagesKeepsExecutionThatModelMessagesStrips(t *testing.T) {
 	if proj[1].ToolExecution == nil {
 		t.Fatal("projection dropped the failure record the next compaction classifies on")
 	}
+	if proj[1].ImageArtifactPath == "" {
+		t.Fatal("projection dropped durable image preview metadata")
+	}
 	if proj[1].RawContent != "" {
 		t.Fatalf("projection kept unbounded raw content: %+v", proj[1])
 	}
@@ -261,6 +265,9 @@ func TestProjectionMessagesKeepsExecutionThatModelMessagesStrips(t *testing.T) {
 	for i, m := range ModelMessages(proj) {
 		if m.ToolExecution != nil {
 			t.Fatalf("local shell metadata reached the wire at index %d: %+v", i, m)
+		}
+		if m.ImageArtifactPath != "" {
+			t.Fatalf("local image path reached the wire at index %d: %+v", i, m)
 		}
 	}
 	if stored[1].ToolExecution == nil {

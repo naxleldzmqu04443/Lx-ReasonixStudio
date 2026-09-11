@@ -29,6 +29,24 @@ func TestSaveImageDataURLRejectsSpoofedMime(t *testing.T) {
 	}
 }
 
+func TestWorkspaceImageDataURLStaysInsideRoot(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "screen.png")
+	if err := os.WriteFile(path, mustBase64(t, tinyPNG), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := WorkspaceImageDataURLInRoot(root, "screen.png")
+	if err != nil {
+		t.Fatalf("WorkspaceImageDataURLInRoot: %v", err)
+	}
+	if !strings.HasPrefix(got, "data:image/png;base64,") {
+		t.Fatalf("data URL = %q", got)
+	}
+	if _, err := WorkspaceImageDataURLInRoot(root, filepath.Join(root, "..", "outside.png")); err == nil {
+		t.Fatal("path outside workspace should be refused")
+	}
+}
+
 func TestCreateAttachmentFileSkipsExistingPath(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if err := ensureAttachmentRoot(); err != nil {

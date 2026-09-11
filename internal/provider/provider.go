@@ -86,6 +86,9 @@ type Message struct {
 	CreatedAt       int64             `json:"createdAt,omitempty"`       // local UI metadata; unix milliseconds; stripped before provider requests
 	Edited          bool              `json:"edited,omitempty"`          // local UI metadata; provider requests ignore it
 	Original        string            `json:"original,omitempty"`        // user prompt before inline edit
+	// ImageArtifactPath is a durable host-local preview path for view_image.
+	// ModelMessages always strips it before provider serialization.
+	ImageArtifactPath string `json:"image_artifact_path,omitempty"`
 	// LocalOnly marks durable transcript content that must never be sent to a
 	// model provider. Interrupted streaming output uses it so every frontend can
 	// replay what the user saw without feeding partial reasoning or tool-call
@@ -223,6 +226,9 @@ type Request struct {
 	Tools       []ToolSchema
 	Temperature *float64 // nil = omit; non-nil = send the value, including 0
 	MaxTokens   int
+	// SessionID is host-only request metadata. Adapters may place it in a
+	// configured HTTP header; it must never be serialized into the model body.
+	SessionID string `json:"-"`
 	// ResponseFormat, when non-nil, asks the endpoint for structured JSON
 	// output (Responses: text.format.type=json_object). Nil omits the field
 	// entirely — the common path must stay byte-stable for prompt caching.

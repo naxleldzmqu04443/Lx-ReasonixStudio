@@ -373,6 +373,18 @@ export class MockPort extends MockTheme implements AgentPort {
   async attach(): Promise<Attachment> {
     return { path: ".reasonix/attachments/mock.png", ref: "@.reasonix/attachments/mock.png" };
   }
+  async referenceImage(path: string, name?: string): Promise<Attachment> {
+    return { path, ref: "@" + path, image: true, imageId: "img_mock", name };
+  }
+
+  async attachmentPreview(): Promise<{ dataUrl: string }> {
+    return { dataUrl: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPScxNjAnIGhlaWdodD0nOTAnPjxyZWN0IHdpZHRoPScxNjAnIGhlaWdodD0nOTAnIGZpbGw9JyMyMDI0MmInLz48L3N2Zz4=" };
+  }
+
+  async openImagePreview(): Promise<boolean> { return false; }
+  async copyImage(): Promise<boolean> { return false; }
+  async notifyCompletion(): Promise<void> {}
+  async setUnreadCount(): Promise<void> {}
 
   async dropRefs(paths: string[]): Promise<DroppedRef[]> {
     return paths.map((path) => ({ ref: "@" + path, path }));

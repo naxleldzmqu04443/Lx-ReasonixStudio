@@ -28,10 +28,12 @@ interface Props {
   visionLocked?: (m: string) => boolean;
   onToggle: (m: string) => void;
   onAdd: (m: string) => void;
+  onConfigure?: (m: string) => void;
+  modelSummary?: (m: string) => string;
 }
 
 export function ModelChoice({
-  models, picked, vision, def, onDefault, onVision, visionLocked, onToggle, onAdd,
+  models, picked, vision, def, onDefault, onVision, visionLocked, onToggle, onAdd, onConfigure, modelSummary,
 }: Props) {
   const [q, setQ] = useState("");
   const query = q.trim().toLowerCase();
@@ -83,6 +85,7 @@ export function ModelChoice({
               <i />
             </button>
             <span className="nm">{m}</span>
+            {modelSummary?.(m) && <span className="mlimit">{modelSummary(m)}</span>}
             {onVision ? (
               <button className="vtag" aria-pressed={vision.includes(m)}
                 disabled={!on.has(m) || visionLocked?.(m)}
@@ -99,6 +102,7 @@ export function ModelChoice({
                 {t("默认")}
               </button>
             )}
+            {onConfigure && <button className="mtune" disabled={!on.has(m)} onClick={() => onConfigure(m)}>{t("设置")}</button>}
           </div>
         ))}
       </div>

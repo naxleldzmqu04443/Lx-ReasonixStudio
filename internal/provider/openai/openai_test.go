@@ -594,6 +594,10 @@ func TestStreamSendsCustomHeaders(t *testing.T) {
 			http.Error(w, "reserved Accept header was overwritten", http.StatusBadRequest)
 			return
 		}
+		if r.Header.Get("x-opencode-session") != "conversation-123" {
+			http.Error(w, "session id header missing", http.StatusBadRequest)
+			return
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n")
 	}))
@@ -609,14 +613,15 @@ func TestStreamSendsCustomHeaders(t *testing.T) {
 			"Accept":        "application/json",
 			"HTTP-Referer":  "https://app.example",
 			"X-Title":       "Reasonix",
-		}},
+		}, "session_id_header": "x-opencode-session"},
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 
 	ch, err := p.Stream(context.Background(), provider.Request{
-		Messages: []provider.Message{{Role: provider.RoleUser, Content: "hi"}},
+		Messages:  []provider.Message{{Role: provider.RoleUser, Content: "hi"}},
+		SessionID: "conversation-123",
 	})
 	if err != nil {
 		t.Fatalf("Stream: %v", err)

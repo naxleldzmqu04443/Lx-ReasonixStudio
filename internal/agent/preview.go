@@ -208,11 +208,18 @@ func UserPreviewText(content string) string {
 // pasted-text turn. It is UI chrome rather than user intent, so title and
 // preview derivation may remove it without touching inline label mentions.
 var pasteDisplayLabelPattern = regexp.MustCompile(`^\[(?:已粘贴文本|已貼上文字|Pasted text) #[0-9]+ · [0-9]+ (?:行|lines)\][ \t]*(?:\r?\n)?`)
+var imageIdentityMarkerPattern = regexp.MustCompile(`[ \t]*\[(?:user_image|referenced_image)\b[^\]]*\]`)
 
 // StripPasteDisplayLabel removes one leading desktop pasted-text label while
 // preserving the remainder byte-for-byte.
 func StripPasteDisplayLabel(content string) string {
 	return pasteDisplayLabelPattern.ReplaceAllString(content, "")
+}
+
+// StripImageIdentityMarkers removes host-authored identity metadata from UI
+// summaries while leaving it byte-stable in the provider-visible turn.
+func StripImageIdentityMarkers(content string) string {
+	return imageIdentityMarkerPattern.ReplaceAllString(content, "")
 }
 
 // UserMessageText returns the best user-authored view of a persisted user turn.

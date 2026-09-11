@@ -48,6 +48,7 @@ const providerProbeTimeout = 20 * time.Second
 // providerNameRE is what may become a config table name and part of a model
 // ref ("<provider>/<model>"), so a slash or whitespace cannot be allowed in.
 var providerNameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
+var sessionIDHeaderRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,126}$`)
 
 // providerView is one configured provider as the panel lists it.
 type providerView struct {
@@ -89,13 +90,35 @@ type providerView struct {
 	Preset bool `json:"preset"`
 	// The three no probe can answer: a wrong window moves compaction to the
 	// wrong moment, and a relay without its headers refuses every request.
-	ContextWindow int               `json:"contextWindow,omitempty"`
-	Headers       map[string]string `json:"headers,omitempty"`
-	ExtraBody     map[string]any    `json:"extraBody,omitempty"`
+	ContextWindow   int                                `json:"contextWindow,omitempty"`
+	MaxOutputTokens int                                `json:"maxOutputTokens,omitempty"`
+	Thinking        string                             `json:"thinking,omitempty"`
+	ModelOverrides  map[string]providerModelLimitsView `json:"modelOverrides,omitempty"`
+	Headers         map[string]string                  `json:"headers,omitempty"`
+	SessionIDHeader string                             `json:"sessionIdHeader,omitempty"`
+	ExtraBody       map[string]any                     `json:"extraBody,omitempty"`
 	// Which request shape controls thinking here, as declared. Empty is "not
 	// declared", which is a different answer from "none" and the reason the
 	// effort ladder can come out empty on a relay.
 	ReasoningProtocol string `json:"reasoningProtocol,omitempty"`
+}
+
+type providerModelLimitsView struct {
+	ContextWindow   int `json:"contextWindow,omitempty"`
+	MaxOutputTokens int `json:"maxOutputTokens,omitempty"`
+}
+
+func modelLimitsOf(p *config.ProviderEntry) map[string]providerModelLimitsView {
+	out := make(map[string]providerModelLimitsView)
+	for model, override := range p.ModelOverrides {
+		if override.ContextWindow != 0 || override.MaxOutputTokens != 0 {
+			out[model] = providerModelLimitsView{ContextWindow: override.ContextWindow, MaxOutputTokens: override.MaxOutputTokens}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func (s *Server) providers(w http.ResponseWriter, _ *http.Request) {
@@ -128,7 +151,11 @@ func (s *Server) providers(w http.ResponseWriter, _ *http.Request) {
 			Preset:            strings.TrimSpace(p.PresetID) != "",
 			ReasoningProtocol: strings.ToLower(strings.TrimSpace(p.ReasoningProtocol)),
 			ContextWindow:     p.ContextWindow,
+			MaxOutputTokens:   p.MaxOutputTokens,
+			Thinking:          strings.ToLower(strings.TrimSpace(p.Thinking)),
+			ModelOverrides:    modelLimitsOf(p),
 			Headers:           p.Headers,
+			SessionIDHeader:   p.SessionIDHeader,
 			ExtraBody:         p.ExtraBody,
 		})
 	}
@@ -221,16 +248,24 @@ func (s *Server) saveProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name       string   `json:"name"`
-		Kind       string   `json:"kind"`
-		BaseURL    string   `json:"baseUrl"`
-		APIKey     string   `json:"apiKey"`
-		Models     []string `json:"models"`
-		Default    string   `json:"default"`
-		AuthHeader bool     `json:"authHeader"`
-		NoProxy    bool     `json:"noProxy"`
-		Effort     string   `json:"effort"`
-		Vision     []string `json:"vision"`
+		Name              string                             `json:"name"`
+		Kind              string                             `json:"kind"`
+		BaseURL           string                             `json:"baseUrl"`
+		APIKey            string                             `json:"apiKey"`
+		Models            []string                           `json:"models"`
+		Default           string                             `json:"default"`
+		AuthHeader        bool                               `json:"authHeader"`
+		NoProxy           bool                               `json:"noProxy"`
+		Effort            string                             `json:"effort"`
+		Vision            []string                           `json:"vision"`
+		ContextWindow     int                                `json:"contextWindow"`
+		MaxOutputTokens   int                                `json:"maxOutputTokens"`
+		Thinking          string                             `json:"thinking"`
+		ModelOverrides    map[string]providerModelLimitsView `json:"modelOverrides"`
+		Headers           map[string]string                  `json:"headers"`
+		SessionIDHeader   string                             `json:"sessionIdHeader"`
+		ExtraBody         map[string]any                     `json:"extraBody"`
+		ReasoningProtocol string                             `json:"reasoningProtocol"`
 	}
 	if !decodeProviderBody(w, r, &body) {
 		return
@@ -240,6 +275,27 @@ func (s *Server) saveProvider(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if err := applyProviderCompatibility(&entry, body.ContextWindow, body.MaxOutputTokens, body.Thinking, body.ModelOverrides); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	entry.Headers = trimmedHeaders(body.Headers)
+	entry.SessionIDHeader = strings.TrimSpace(body.SessionIDHeader)
+	if entry.SessionIDHeader != "" && !sessionIDHeaderRE.MatchString(entry.SessionIDHeader) {
+		writeErr(w, http.StatusBadRequest, errors.New("session ID header name contains unsupported characters"))
+		return
+	}
+	if path, ok := firstNullPath(body.ExtraBody, ""); ok {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("extra body field %q cannot be null", path))
+		return
+	}
+	entry.ExtraBody = body.ExtraBody
+	stored, ok := config.StoredReasoningProtocol(body.ReasoningProtocol)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("%q is not a reasoning protocol", body.ReasoningProtocol))
+		return
+	}
+	entry.ReasoningProtocol = stored
 	entry.APIKeyEnv = keyEnvForNewSource(entry.Name, entry.BaseURL, body.APIKey)
 	if key := strings.TrimSpace(body.APIKey); key != "" {
 		if _, err := config.SetCredential(entry.APIKeyEnv, key); err != nil {

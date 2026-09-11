@@ -118,6 +118,16 @@ describe("rebuilding a reopened transcript", () => {
     expect(got).toHaveLength(1);
     expect(got[0].text).toBe("第一句话");
   });
+
+	it("restores a stable view_image preview path without replacing its original argument", () => {
+		const rebuilt = fromHistory([
+			{ role: "assistant", content: "", toolCalls: [{ id: "v1", name: "view_image", arguments: '{"path":"temp/screen.png"}' }] },
+			{ role: "tool", content: "[image: image/png, 20x10] temp/screen.png", toolCallId: "v1", toolName: "view_image", imagePath: ".reasonix/attachments/view-image-abcd.png" },
+		]);
+		const card = rebuilt.items.find((item): item is Extract<Item, { t: "tool" }> => item.t === "tool");
+		expect(card?.tool.args).toContain("temp/screen.png");
+		expect(card?.tool.imagePath).toBe(".reasonix/attachments/view-image-abcd.png");
+	});
 });
 
 describe("the turn's completion receipt", () => {

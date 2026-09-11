@@ -336,6 +336,23 @@
     }
   },
   {
+    "Name": "show_image",
+    "Description": "Display an existing local image inline to the user only when seeing it materially helps them evaluate, verify, compare, or use the result—for example, after creating or editing an image, capturing a screenshot requested by the user, or when the user explicitly asks to see it. Avoid using this tool for routine image inspection, intermediate screenshots, duplicate displays, decorative output, or when a concise text response is sufficient. This tool only presents the image; it does not analyze or modify it. Use view_image when you need to inspect the image yourself.",
+    "ReadOnly": true,
+    "Schema": {
+      "properties": {
+        "path": {
+          "description": "Image file path to display",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    }
+  },
+  {
     "Name": "todo_write",
     "Description": "Record and update a structured task list for the current work. Send the COMPLETE list every call — it replaces the previous one. Use it to plan multi-step work and show progress: keep exactly one item in_progress at a time, and flip an item to completed the moment it's done (don't batch completions). Skip it for trivial single-step tasks. The list is two-level: a `level` 0 item is a PHASE (a milestone) and the `level` 1 items after it are its concrete sub-steps; omit `level` (0) for a flat list. Each item has `content` (imperative, e.g. \"Add the parser\"), `status` (pending|in_progress|completed), `activeForm` (present-continuous shown while in progress, e.g. \"Adding the parser\"), optional `level` (0 phase | 1 sub-step), and `step_id` — an item's stable identity. COPY `step_id` VERBATIM for every item that already has one: it is how a completion stays attached to its step when you retitle it, insert a step above it, or reorder the list. Give a new item a fresh unique id (e.g. \"plan_step_07\"); never reuse or renumber an existing one.",
     "ReadOnly": true,
@@ -472,6 +489,23 @@
       },
       "required": [
         "action"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "view_image",
+    "Description": "Visually inspect a local PNG, JPEG, GIF, or WebP only when pixels are necessary. Avoid calls when text, metadata, tool output, or prior inspection suffices; never use it redundantly. Use this instead of read_file for necessary image inspection. Limits: 3 MiB and 40 million pixels.",
+    "ReadOnly": true,
+    "Schema": {
+      "properties": {
+        "path": {
+          "description": "Image file path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
       ],
       "type": "object"
     }

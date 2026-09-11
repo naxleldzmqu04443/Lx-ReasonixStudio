@@ -22,6 +22,9 @@ type DesktopConfig struct {
 	ExternalOpener          string            `toml:"external_opener"`            // preferred installed app used by the desktop Open control
 	CloseBehavior           string            `toml:"close_behavior"`             // quit|background; desktop window close behavior
 	DisplayMode             string            `toml:"display_mode"`               // standard|compact (legacy "minimal" maps to compact); transcript display mode
+	ImageInputEnabled       *bool             `toml:"image_input_enabled"`        // nil/true enables user images and the built-in view_image tool
+	ShowImageEnabled        *bool             `toml:"show_image_enabled"`         // nil/true exposes the display-only show_image tool
+	PreserveViewImages      bool              `toml:"preserve_view_images"`       // deprecated compatibility field; view_image now always archives its input
 	StatusBarStyle          string            `toml:"status_bar_style"`           // icon|text; desktop status bar metric labels
 	StatusBarItems          []string          `toml:"status_bar_items"`           // ordered visible desktop status bar items
 	DefaultToolApprovalMode string            `toml:"default_tool_approval_mode"` // ask|auto|yolo; defaults to auto for newly-created desktop sessions
@@ -47,6 +50,20 @@ func (c *Config) DesktopMaxPanes(fallback int) int {
 		return fallback
 	}
 	return min(c.Desktop.MaxPanes, 32)
+}
+
+// SetDesktopImageInputEnabled controls both user image attachments and active
+// model use of the built-in view_image tool.
+func (c *Config) SetDesktopImageInputEnabled(enabled bool) error {
+	c.Desktop.ImageInputEnabled = new(bool)
+	*c.Desktop.ImageInputEnabled = enabled
+	return nil
+}
+
+func (c *Config) SetDesktopShowImageEnabled(enabled bool) error {
+	c.Desktop.ShowImageEnabled = new(bool)
+	*c.Desktop.ShowImageEnabled = enabled
+	return nil
 }
 
 // AppearanceConfig is what the user set for themselves, on top of whichever

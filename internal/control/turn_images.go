@@ -10,45 +10,57 @@ import (
 	"reasonix/internal/i18n"
 )
 
-// resolveTurnImages resolves each user attachment once. Text-only parents keep
-// the data only as candidates for a vision-capable child; vision-capable
-// parents reuse the same data URLs for their own provider request.
-func (c *Controller) resolveTurnImages(line string) (userImages, imageCandidates []string) {
-	imageCandidates = c.resolveInputImageCandidates(line)
-	if c.imageInputEnabled() {
-		userImages = imageCandidates
+type turnImages struct {
+	userImages []string
+	candidates []string
+	skipped    []error
+}
+
+func (t *turnImages) unreadable() int {
+	if t == nil || len(t.userImages) > 0 {
+		return 0
 	}
-	return userImages, imageCandidates
+	return len(t.candidates)
+}
+
+func (t *turnImages) reasons() string {
+	parts := make([]string, 0, len(t.skipped))
+	for _, err := range t.skipped {
+		parts = append(parts, err.Error())
+	}
+	return strings.Join(parts, "; ")
+}
+
+func (c *Controller) resolveTurnImages(line string) *turnImages {
+	candidates, skipped := c.resolveInputImageCandidates(line)
+	images := &turnImages{candidates: candidates, skipped: skipped}
+	if c.imageInputEnabled() {
+		images.userImages = candidates
+	}
+	return images
 }
 
 func (c *Controller) prepareOrchestratedTurnImages(turn orchestratedTurn) orchestratedTurn {
-	turn.userImages, turn.imageCandidates = c.resolveTurnImages(turn.imageReferenceInput())
-	turn.imagesResolved = true
+	turn.images = c.resolveTurnImages(turn.imageReferenceInput())
 	return turn
 }
 
-func (c *Controller) imagesForOrchestratedTurn(ctx context.Context, turn orchestratedTurn) (userImages, imageCandidates []string) {
-	if turn.imagesResolved {
-		return turn.userImages, turn.imageCandidates
+func (c *Controller) imagesForOrchestratedTurn(ctx context.Context, turn orchestratedTurn) *turnImages {
+	if turn.images != nil {
+		return turn.images
 	}
 	if turn.goalContinuation != nil {
-		// A Goal continuation belongs to the same visible user turn, so keep its
-		// child-only image candidates. Do not add them to the synthetic parent
-		// message: a vision parent already has the image in its earlier history.
-		return nil, agent.SubagentImageCandidates(ctx)
+		return &turnImages{candidates: agent.SubagentImageCandidates(ctx)}
 	}
 	return c.resolveTurnImages(turn.imageReferenceInput())
 }
 
-func (c *Controller) withTurnImages(ctx context.Context, line string) context.Context {
-	userImages, imageCandidates := c.resolveTurnImages(line)
-	ctx = agent.WithUserImages(ctx, userImages)
-	return c.withVisionRouting(agent.WithSubagentImageCandidates(ctx, imageCandidates))
+func (c *Controller) withTurnImages(ctx context.Context, line string) (context.Context, *turnImages) {
+	images := c.resolveTurnImages(line)
+	ctx = agent.WithUserImages(ctx, images.userImages)
+	return c.withVisionRouting(agent.WithSubagentImageCandidates(ctx, images.candidates)), images
 }
 
-// withVisionRouting names the model that reads an attachment this turn's own
-// model cannot. Without it the candidates reach whichever sub-agent runs next,
-// whose model was chosen for cost or speed and usually drops them on the wire.
 func (c *Controller) withVisionRouting(ctx context.Context) context.Context {
 	cfg, err := config.LoadForRoot(c.workspaceRoot)
 	if err != nil || cfg == nil || strings.TrimSpace(cfg.Agent.VisionModel) == "" {
@@ -82,18 +94,8 @@ func (c *Controller) runEditedGoalLoopWithImageRefsRawDisplay(ctx context.Contex
 	return newTurnOrchestrator(c).runEditedGoalLoopWithImageRefsRawDisplay(ctx, input, raw, imageRefs, display, original)
 }
 
-// ImageRoutingTag wraps the note telling the model about images it cannot read;
-// without it the model answers as though nothing was attached. It rides the turn
-// tail, never the cache-stable prefix, the same way memory and job notes do.
-// Exported so a frontend's tests can assert the note arrived without copying its
-// wording, which is this package's to change.
 const ImageRoutingTag = "attached-images"
 
-// imageRoutingNote is the only place that tells the model what to do about an
-// attachment it cannot read. The reference block beside the image states facts
-// and nothing else, because two blocks proposing different routes is how a turn
-// ends with the model writing its own OCR script while the configured vision
-// model sits unused.
 func (c *Controller) imageRoutingNote(n int) string {
 	if n <= 0 {
 		return ""
@@ -115,7 +117,6 @@ func (c *Controller) imageRoutingNote(n int) string {
 		ImageRoutingTag, n, reader, ImageRoutingTag)
 }
 
-// visionModelRef is the model configured to read what this one cannot.
 func (c *Controller) visionModelRef() string {
 	cfg, err := config.LoadForRoot(c.workspaceRoot)
 	if err != nil || cfg == nil {
@@ -124,39 +125,41 @@ func (c *Controller) visionModelRef() string {
 	return strings.TrimSpace(cfg.Agent.VisionModel)
 }
 
-// bindOrchestratedTurnImages resolves the turn's attachments, binds them both
-// for the model and for any delegate, and reports how many the model itself
-// cannot read.
-func (c *Controller) bindOrchestratedTurnImages(ctx context.Context, turn orchestratedTurn) (context.Context, []string, int) {
-	userImages, candidates := c.imagesForOrchestratedTurn(ctx, turn)
-	ctx = agent.WithUserImages(ctx, userImages)
-	ctx = agent.WithSubagentImageCandidates(ctx, candidates)
-	return ctx, userImages, unreadableImages(userImages, candidates)
+func (c *Controller) bindOrchestratedTurnImages(ctx context.Context, turn orchestratedTurn) (context.Context, *turnImages) {
+	images := c.imagesForOrchestratedTurn(ctx, turn)
+	ctx = agent.WithUserImages(ctx, images.userImages)
+	ctx = agent.WithSubagentImageCandidates(ctx, images.candidates)
+	return ctx, images
 }
 
-// unreadableImages counts what the user attached and this model cannot see.
-func unreadableImages(userImages, candidates []string) int {
-	if len(userImages) > 0 {
-		return 0
+func (c *Controller) imageRoutingPrefix(images *turnImages) string {
+	c.noticeUnfitImages(images)
+	note := c.unfitImagesNote(images)
+	if unreadable := images.unreadable(); unreadable > 0 {
+		c.notice(c.imagesNotReadableNotice(unreadable))
+		note += c.imageRoutingNote(unreadable)
 	}
-	return len(candidates)
+	return note
 }
 
-// imageRoutingPrefix also tells the user where their attachment went. Silence is
-// the failure that matters: a pasted screenshot that reaches nothing reads as
-// the product ignoring it.
-func (c *Controller) imageRoutingPrefix(unreadable int) string {
-	if unreadable <= 0 {
+func (c *Controller) noticeUnfitImages(images *turnImages) {
+	if images == nil || len(images.skipped) == 0 {
+		return
+	}
+	c.notice(fmt.Sprintf(i18n.M.ImagesUnfit, len(images.skipped), images.reasons()))
+}
+
+func (c *Controller) unfitImagesNote(images *turnImages) string {
+	if images == nil || len(images.skipped) == 0 {
 		return ""
 	}
-	c.notice(c.imagesNotReadableNotice(unreadable))
-	return c.imageRoutingNote(unreadable)
+	return fmt.Sprintf(
+		"<%s>\nThe user attached %d image(s) that could not be sent to any model: %s\n"+
+			"Say so plainly and name what would fix it. Never answer as if nothing was attached, "+
+			"and never guess what the image shows.\n</%s>\n\n",
+		ImageRoutingTag, len(images.skipped), images.reasons(), ImageRoutingTag)
 }
 
-// imagesNotReadableNotice says where the attachment actually went. Announcing a
-// delegated read while no vision role is set is the one thing this must not do:
-// the picture is dropped before the request, and a user told otherwise goes on
-// to ask about what it showed.
 func (c *Controller) imagesNotReadableNotice(unreadable int) string {
 	if c.visionModelRef() != "" {
 		return fmt.Sprintf(i18n.M.ImagesNotReadable, unreadable)
@@ -167,7 +170,6 @@ func (c *Controller) imagesNotReadableNotice(unreadable int) string {
 	return fmt.Sprintf(i18n.M.ImagesDropped, unreadable)
 }
 
-// firstVisionModelRef is a configured model that could have read it.
 func (c *Controller) firstVisionModelRef() string {
 	cfg, err := config.LoadForRoot(c.workspaceRoot)
 	if err != nil || cfg == nil {

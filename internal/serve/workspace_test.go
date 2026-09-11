@@ -33,6 +33,19 @@ func TestWorkspaceSwitchRefusedWithoutGrant(t *testing.T) {
 	}
 }
 
+func TestRememberWorkspacePersistsMostRecentlyOpenedFirst(t *testing.T) {
+	t.Setenv("REASONIX_HOME", t.TempDir())
+	first := filepath.Join(t.TempDir(), "first")
+	second := filepath.Join(t.TempDir(), "second")
+	rememberWorkspace(first)
+	rememberWorkspace(second)
+	rememberWorkspace(first)
+	got := Workspaces()
+	if len(got) != 2 || got[0] != first || got[1] != second {
+		t.Fatalf("remembered workspaces = %v, want reopened workspace first", got)
+	}
+}
+
 func TestWorkspaceSwitchRebuildsAtNewRoot(t *testing.T) {
 	dir := t.TempDir()
 	old := control.New(control.Options{})

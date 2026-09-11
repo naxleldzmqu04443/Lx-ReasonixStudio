@@ -19,6 +19,7 @@ import (
 
 	"reasonix/internal/netclient"
 	"reasonix/internal/provider"
+	"reasonix/internal/provider/openai"
 )
 
 const (
@@ -112,6 +113,7 @@ type client struct {
 	sessionCache, webSearch            bool
 	maxOutputTokens                    int
 	vision                             bool // model accepts image input; embed Images as input_image parts
+	sessionIDHeader                    string
 	http                               *http.Client
 	idleTimeout                        time.Duration
 	authed                             atomic.Bool
@@ -141,10 +143,13 @@ func New(cfg Config) provider.Provider {
 		sessionCache = *cfg.SessionCache
 	}
 	vision, _ := cfg.Extra["vision"].(bool)
-	// DeepSeek's official Responses endpoint is currently text-only. Keep this
-	// provider-boundary guard so stale config or extension metadata cannot emit
-	// unsupported input_image items.
-	vision = vision && vendor != "deepseek"
+	sessionIDHeader, _ := cfg.Extra["session_id_header"].(string)
+	visionExplicit, _ := cfg.Extra["vision_model_explicit"].(bool)
+	// Preserve the safe catalog default while allowing the user's explicit
+	// per-model capability declaration to reach the wire.
+	if vendor == "deepseek" && !visionExplicit {
+		vision = openai.DeepSeekTakesImages(cfg.Model)
+	}
 	httpClient := &http.Client{Timeout: 300 * time.Second}
 	if built, err := netclient.NewHTTPClient(cfg.Proxy, netclient.TransportOptions{
 		DialTimeout: 30 * time.Second, KeepAlive: 30 * time.Second,
@@ -161,8 +166,8 @@ func New(cfg Config) provider.Provider {
 		name: cfg.Name, apiKey: cfg.apiKeyResolver(), keyEnv: cfg.KeyEnv, keySource: cfg.KeySource,
 		baseURL: baseURL, requestURL: requestURL, model: cfg.Model, effort: cfg.Effort,
 		vendor: vendor, caps: cap, mode: cfg.mode(), sessionCache: sessionCache, webSearch: cfg.WebSearch, maxOutputTokens: maxOutputTokens,
-		vision: vision,
-		http:   httpClient, idleTimeout: defaultStreamIdleTimeout,
+		vision: vision, sessionIDHeader: strings.TrimSpace(sessionIDHeader),
+		http: httpClient, idleTimeout: defaultStreamIdleTimeout,
 	}
 }
 
@@ -246,13 +251,13 @@ func (c *client) ResetContext() {
 func (c *client) Stream(ctx context.Context, req provider.Request) (<-chan provider.Chunk, error) {
 	requestCtx := provider.WithRequestAttemptCounter(ctx)
 	body, usedPrevious, wireMessages := c.buildRequestBody(req)
-	resp, err := c.send(requestCtx, body)
+	resp, err := c.send(requestCtx, body, req.SessionID)
 	if err != nil && usedPrevious && isStalePreviousResponseError(err) {
 		// A stateful response ID may expire server-side. Retrying once with full
 		// history is safe because no response body has started streaming.
 		c.ResetContext()
 		body, _, wireMessages = c.buildRequestBody(req)
-		resp, err = c.send(requestCtx, body)
+		resp, err = c.send(requestCtx, body, req.SessionID)
 	}
 	if err != nil {
 		return nil, err
@@ -263,7 +268,7 @@ func (c *client) Stream(ctx context.Context, req provider.Request) (<-chan provi
 	return out, nil
 }
 
-func (c *client) send(ctx context.Context, body map[string]any) (*http.Response, error) {
+func (c *client) send(ctx context.Context, body map[string]any, sessionID string) (*http.Response, error) {
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("responses: marshal request: %w", err)
@@ -277,6 +282,9 @@ func (c *client) send(ctx context.Context, body map[string]any) (*http.Response,
 		req.Header.Set("Authorization", "Bearer "+c.apiKey())
 		if c.caps.sessionCacheHeader && c.sessionCache {
 			req.Header.Set("x-dashscope-session-cache", "enable")
+		}
+		if c.sessionIDHeader != "" && sessionID != "" {
+			req.Header.Set(c.sessionIDHeader, sessionID)
 		}
 		return req, nil
 	}

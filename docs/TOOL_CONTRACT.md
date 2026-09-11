@@ -26,6 +26,8 @@ This document records the provider-visible contract for Reasonix compile-time bu
 | `recall` | true | Bring a folded part of this conversation back, addressed by the #n positions listed under "Folded work index" in a compaction summary. Re-run a read or a search instead when the file or the code is what you want - a current copy beats a folded one. Recall is for what you cannot re-derive: what the user said in their own words, and the output of work you should not repeat. Each compaction grants a fresh budget; a request past it is refused whole, not truncated. |
 | `todo_write` | true | Record and update a structured task list for the current work. Send the COMPLETE list every call - it replaces the previous one. Use it to plan multi-step work and show progress: keep exactly one item in_progress at a time, and flip an item to completed the moment it's done (don't batch completions). Skip it for trivial single-step tasks. |
 | `update_goal` | true | Report this turn's disposition for the active goal: `continue` (work is ongoing - give a concrete next_action), `complete` (fully done and verified), or `blocked` (only the user can unblock). An optional `completion` account may accompany `complete`: `verified` commands are reconciled against the session's real receipts, while `unverified` and `risks` are declarations the host cannot infer. The host validates the claim against Delivery acceptance criteria and budget and decides whether to continue automatically. Outside an active goal turn the call fails closed without changing any state. |
+| `view_image` | true | Read a local PNG, JPEG, GIF, or WebP image by path and return visual content to the current image-capable model. Use this for image paths instead of read_file. Maximum file size: 3 MiB; maximum dimensions: 40 million pixels. |
+| `show_image` | true | Display an existing local image inline only when seeing it materially helps the user; it presents the image without analyzing it or returning pixels to the model. |
 | `wait` | true | Block until background jobs finish, then return each job's status and final output/answer. Use to collect the result of a task(run_in_background) or bash(run_in_background) before continuing. Omit job_ids to wait for every running job. |
 | `web_fetch` | true | Fetch a URL over HTTPS/HTTP and return its text content. HTML pages are reduced to readable text; JSON / plain text / markdown bodies come back verbatim. Use to read documentation pages, API responses, or source files hosted somewhere the local filesystem can't reach. |
 | `write_file` | false | Write content to a file at the given path (overwriting existing content). Creates parent directories as needed. |
@@ -126,7 +128,7 @@ flags and canonical schemas.
 Every execution setting starts with the same lean provider-visible core: direct
 coding tools, background-shell lifecycle tools, and the stable capability proxy:
 
-`bash`, `bash_output`, `edit_file`, `kill_shell`, `read_file`, `wait`,
+`bash`, `bash_output`, `edit_file`, `kill_shell`, `read_file`, `show_image`, `view_image`, `wait`,
 `write_file`, `compress`, `recall` and `context_budget` (when registered), and
 `use_capability`.
 

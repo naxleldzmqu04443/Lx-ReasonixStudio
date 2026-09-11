@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { t } from "../i18n";
-import type { ProviderEntry } from "../port/port";
+import type { ProviderEntry, ProviderModelLimits } from "../port/port";
 import { ModelChoice } from "./ModelChoice";
+import { ProviderModelDialog, type ModelSettingsDraft } from "./ProviderModelDialog";
+import { CompatibilityToggle } from "./CompatibilityToggle";
+import { modelLimitSummary } from "./providerFormat";
 import type { Port } from "./Providers";
 
 // The reasoning vocabularies the kernel knows, in config's own spelling. Auto
@@ -14,6 +17,9 @@ const THINKING: [string, string][] = [
   ["glm", "GLM enable_thinking"],
   ["kimi-k3", "Kimi K3"],
   ["none", "不发思考参数"],
+];
+const THINKING_MODE: [string, string][] = [
+  ["", "自动 · 由端点决定"], ["enabled", "强制开启"], ["disabled", "强制关闭"], ["adaptive", "自适应"],
 ];
 
 // Editing a saved connection. Headers and the extra body are typed as text and
@@ -34,11 +40,19 @@ function EditConn({
   const [err, setErr] = useState("");
   const [more, setMore] = useState(false);
   const [win, setWin] = useState(entry.contextWindow ? String(entry.contextWindow) : "");
+  const [maxOut, setMaxOut] = useState(entry.maxOutputTokens ? String(entry.maxOutputTokens) : "");
+  const [thinkingMode, setThinkingMode] = useState(entry.thinking ?? "");
+  const [limits, setLimits] = useState<Record<string, ProviderModelLimits>>(entry.modelOverrides ?? {});
+  const [modelDialog, setModelDialog] = useState<string | null>(null);
   const [think, setThink] = useState(entry.reasoningProtocol ?? "");
   const [heads, setHeads] = useState(headerLines(entry.headers));
+  const [sessionHeaderOn, setSessionHeaderOn] = useState(Boolean(entry.sessionIdHeader?.trim()));
+  const [sessionHeader, setSessionHeader] = useState(entry.sessionIdHeader?.trim() || "x-opencode-session");
   const [extra, setExtra] = useState(entry.extraBody ? JSON.stringify(entry.extraBody, null, 2) : "");
   const saving = busy === `edit:${entry.name}`;
   const extraBad = extra.trim() !== "" && parseExtraBody(extra) === null;
+  const sessionHeaderBad = sessionHeaderOn && sessionHeader.trim() === "";
+  const configured = compatibilityCount(win, maxOut, thinkingMode, think, heads, extra, sessionHeaderOn);
 
   const toggle = (list: string[], set: (v: string[]) => void, m: string) =>
     set(list.includes(m) ? list.filter((x) => x !== m) : [...list, m]);
@@ -46,15 +60,23 @@ function EditConn({
   // Which rows may take images. The kernel answers per model now — one endpoint
   // serves an image-taking model beside text-only ones — so an older kernel that
   // only sends the connection-wide boolean still gets the old answer.
-  const visionLocked = (m: string) =>
-    entry.visionSettable ? !entry.visionSettable.includes(m) : entry.canSetVision === false;
+  const visionLocked = (_m: string) => entry.canSetVision === false;
 
   // A name the endpoint never reported. It lands ticked because typing it out
   // is already the answer to "do you want this one", and at the head of the
   // list because a new row three hundred names down reads as nothing happening.
   const addModel = (m: string) => {
-    setModels((cur) => (cur.includes(m) ? cur : [m, ...cur]));
-    setPicked((cur) => (cur.includes(m) ? cur : [...cur, m]));
+    setModelDialog(m);
+  };
+
+  const applyModel = (draft: ModelSettingsDraft) => {
+    const contextWindow = Number(draft.contextWindow) || 0;
+    const maxOutputTokens = Number(draft.maxOutputTokens) || 0;
+    setLimits((cur) => ({ ...cur, [draft.model]: { contextWindow, maxOutputTokens } }));
+    setModels((cur) => cur.includes(draft.model) ? cur : [draft.model, ...cur]);
+    setPicked((cur) => cur.includes(draft.model) ? cur : [...cur, draft.model]);
+    setVision((cur) => draft.vision ? [...new Set([...cur, draft.model])] : cur.filter((m) => m !== draft.model));
+    setModelDialog(null);
   };
 
   // Re-asking the endpoint is how a source that gained models catches up; the
@@ -89,9 +111,13 @@ function EditConn({
         models: picked,
         default: picked.includes(def) ? def : picked[0] ?? "",
         vision: vision.filter((m) => picked.includes(m)),
-        contextWindow: Number(win.replace(/\D/g, "")) || 0,
+        contextWindow: Number(win) || 0,
+        maxOutputTokens: Number(maxOut) || 0,
+        thinking: thinkingMode,
+        modelOverrides: Object.fromEntries(Object.entries(limits).filter(([model]) => picked.includes(model))),
         reasoningProtocol: think,
         headers: parseHeaders(heads),
+        sessionIdHeader: sessionHeaderOn ? sessionHeader.trim() : "",
         extraBody: parseExtraBody(extra) ?? {},
       });
       onDone();
@@ -131,15 +157,21 @@ function EditConn({
           onVision={(m) => toggle(vision, setVision, m)}
           onDefault={setDef}
           onAdd={addModel}
+          onConfigure={setModelDialog}
+          modelSummary={(m) => modelLimitSummary(limits[m], Number(win) || 0)}
         />
       </div>
 
-      {/* Folded, and worth folding: these three are the ones no probe can
-          answer, and most endpoints need none of them. */}
-      <button className="more" aria-expanded={more} onClick={() => setMore((v) => !v)}>
-        {t(more ? "收起" : "端点要求的额外设置")}
-        <span className="c">{compatSummary(win, heads, extra)}</span>
-      </button>
+      {modelDialog && <ProviderModelDialog
+        initial={{ model: modelDialog, contextWindow: limits[modelDialog]?.contextWindow ? String(limits[modelDialog].contextWindow) : "",
+          maxOutputTokens: limits[modelDialog]?.maxOutputTokens ? String(limits[modelDialog].maxOutputTokens) : "",
+          vision: vision.includes(modelDialog) }}
+        isNew={!models.includes(modelDialog)} duplicate={(model) => models.includes(model)} visionLocked={visionLocked(modelDialog)} onClose={() => setModelDialog(null)}
+        onApply={applyModel}
+        onDelete={models.includes(modelDialog) ? () => { setModels((cur) => cur.filter((m) => m !== modelDialog)); setPicked((cur) => cur.filter((m) => m !== modelDialog)); setVision((cur) => cur.filter((m) => m !== modelDialog)); setModelDialog(null); } : undefined}
+      />}
+
+      <CompatibilityToggle expanded={more} configured={configured} onClick={() => setMore((v) => !v)} />
 
       {more && (
         <div className="fields compat">
@@ -154,6 +186,19 @@ function EditConn({
             <i className="tip">
               {t("填模型文档写的上下文上限，不是最大输出。填小了会一直压缩，填大了会在真到上限时被端点拒绝。")}
             </i>
+          </label>
+          <label className="grow">
+            <span>{t("默认最大输出 Tokens")}</span>
+            <input type="number" min={-1} value={maxOut} placeholder={t("留空 = 自动")}
+              onChange={(e) => setMaxOut(e.target.value)} />
+            <i className="tip">{t("模型没有单独设置时继承这里；-1 表示不发送可选上限。")}</i>
+          </label>
+          <label className="grow">
+            <span>{t("Thinking 模式覆盖")}</span>
+            <select value={thinkingMode} onChange={(e) => setThinkingMode(e.target.value as NonNullable<ProviderEntry["thinking"]>)}>
+              {THINKING_MODE.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
+            </select>
+            <i className="tip">{t("覆盖端点默认的 thinking.type；不确定时保持自动。")}</i>
           </label>
           <label className="grow full">
             <span>{t("思考参数")}</span>
@@ -179,6 +224,15 @@ function EditConn({
             />
             <i className="tip">{t("一行一个 名字: 值。中转站常要它来认站点；密钥仍然走上面那栏。")}</i>
           </label>
+          <div className="session-header full">
+            <label className="session-header-toggle">
+              <input type="checkbox" checked={sessionHeaderOn} onChange={(e) => setSessionHeaderOn(e.target.checked)} />
+              <span>{t("请求头自动填充会话 ID")}</span>
+            </label>
+            <input value={sessionHeader} disabled={!sessionHeaderOn} aria-invalid={sessionHeaderBad || undefined}
+              onChange={(e) => setSessionHeader(e.target.value)} spellCheck={false} />
+            <i className="tip">{t("同一会话始终发送相同 ID，新会话使用新的 ID。右侧只填写请求头字段名，值由 Studio 自动生成（OpenCode 可能需要此项）")}</i>
+          </div>
           <label className="grow full">
             <span>{t("额外请求体")}</span>
             <textarea
@@ -205,7 +259,7 @@ function EditConn({
       )}
 
       <div className="acts">
-        <button className="act" data-primary onClick={save} disabled={busy !== "" || picked.length === 0 || extraBad}>
+        <button className="act" data-primary onClick={save} disabled={busy !== "" || picked.length === 0 || extraBad || sessionHeaderBad}>
           {t(saving ? "保存中…" : "保存")}
         </button>
         <button className="act" onClick={refetch} disabled={busy !== ""}
@@ -255,12 +309,8 @@ function parseExtraBody(text: string): Record<string, unknown> | null {
   }
 }
 
-function compatSummary(win: string, heads: string, extra: string): string {
-  const parts: string[] = [];
-  if (win.trim()) parts.push(win === "0" ? t("不压缩") : `${Number(win) / 1000}k`);
-  const headCount = Object.keys(parseHeaders(heads)).length;
-  if (headCount) parts.push(t("{n} 个头", { n: headCount }));
+function compatibilityCount(win: string, maxOut: string, thinking: string, protocol: string, heads: string, extra: string, sessionHeader: boolean): number {
   const body = parseExtraBody(extra);
-  if (body && Object.keys(body).length) parts.push(t("有请求体"));
-  return parts.join(" · ");
+  return [win.trim(), maxOut.trim(), thinking, protocol, Object.keys(parseHeaders(heads)).length,
+    body ? Object.keys(body).length : 0, sessionHeader].filter(Boolean).length;
 }

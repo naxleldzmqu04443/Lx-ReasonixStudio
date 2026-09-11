@@ -119,15 +119,21 @@ func (a *Agent) buildSamplingRequest(ctx context.Context, trigger string) (sampl
 		Messages:       requestMessages,
 		Tools:          a.svc.tools.Schemas(),
 		MaxTokens:      a.maxOutputTokens,
+		SessionID:      BranchID(a.sess.path),
 		Temperature:    provider.OptionalTemperature(a.temperature),
 		ResponseFormat: responseFormatFromRequest(ctx),
 	}
 	// provider.request: the fully assembled request gets one last ruling
 	// (revalidated by the payload registry) before it goes on the wire.
+	// SessionID is host transport metadata, deliberately outside the extension
+	// payload and model-visible request. Preserve it if an extension replaces the
+	// provider request body.
+	sessionID := req.SessionID
 	req, err = a.interceptProviderRequest(ctx, req)
 	if err != nil {
 		return samplingRequest{}, err
 	}
+	req.SessionID = sessionID
 	return samplingRequest{req: req}, nil
 }
 

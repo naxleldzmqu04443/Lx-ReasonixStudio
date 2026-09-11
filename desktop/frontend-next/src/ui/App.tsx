@@ -17,6 +17,7 @@ import { PaneTabs } from "./PaneTabs";
 import { Settings } from "./Settings";
 import { Onboarding } from "./Onboarding";
 import { Welcome } from "./Welcome";
+import type { WailsBind } from "../port/wails";
 
 const NO_REPORT: PaneReport = { status: null, title: "", steer: 0, run: "idle", live: false, cost: "" };
 
@@ -94,18 +95,20 @@ export function App({ hub }: { hub: HubPort }) {
   // The metrics column is the window's, but its contents belong to the focused
   // pane, which renders into it through a portal.
   const [sideHost, setSideHost] = useState<HTMLElement | null>(null);
-  // Bumped when a pane is rebound to another transcript. It rides the Pane key,
-  // so the takeover remounts it: every bit of what is on screen belonged to the
-  // conversation it just left.
-  const [takeover, setTakeover] = useState<Record<string, number>>({});
   // Every pane's run state, so a tab can show that the conversation behind it
   // is still working. Read through a ref by the report handler, which must stay
   // stable or each frame would re-render every pane.
   const [runs, setRuns] = useState<Record<string, { run: string; live: boolean }>>({});
+  const [drafts, setDrafts] = useState<Record<string, boolean>>({});
+  const [unread, setUnread] = useState<Set<string>>(new Set());
   const activeRef = useRef("");
   activeRef.current = active;
   const runsRef = useRef(runs);
   runsRef.current = runs;
+  const liveRef = useRef<Record<string, boolean>>({});
+  const lookRef = useRef(look);
+  lookRef.current = look;
+  const attentionPort = useRef<AgentPort | null>(null);
 
   const fail = useCallback((e: unknown) => setError(reason(e)), []);
 
@@ -115,11 +118,35 @@ export function App({ hub }: { hub: HubPort }) {
   const liveIds = useCallback((ids: string[]) => ids.filter((id) => runsRef.current[id]?.live), []);
 
   const onReport = useCallback((id: string, next: PaneReport) => {
+    const wasLive = liveRef.current[id] === true;
+    liveRef.current[id] = next.live;
     setRuns((prev) =>
       prev[id]?.run === next.run && prev[id]?.live === next.live ? prev : { ...prev, [id]: { run: next.run, live: next.live } },
     );
     if (id === activeRef.current) setReport(next);
+    if (wasLive && !next.live) {
+      const alreadyReading = id === activeRef.current && document.visibilityState === "visible" && document.hasFocus();
+      if (!alreadyReading) {
+        setUnread((current) => current.has(id) ? current : new Set(current).add(id));
+        if (lookRef.current.completionNotificationsEnabled) {
+          void attentionPort.current?.notifyCompletion(next.title || t("会话"));
+        }
+      }
+    }
   }, []);
+
+  const onDraft = useCallback((id: string, hasText: boolean) => {
+    setDrafts((prev) => {
+      if (!!prev[id] === hasText) return prev;
+      const next = { ...prev };
+      if (hasText) next[id] = true;
+      else delete next[id];
+      return next;
+    });
+  }, []);
+
+  const runningIds = useMemo(() => new Set(runtimes.flatMap((rt) => runs[rt.id]?.run === "running" ? [rt.id] : [])), [runtimes, runs]);
+  const attentionIds = useMemo(() => new Set(runtimes.flatMap((rt) => drafts[rt.id] ? [rt.id] : [])), [runtimes, drafts]);
 
   const reloadTree = useCallback(
     () =>
@@ -143,6 +170,14 @@ export function App({ hub }: { hub: HubPort }) {
     void reloadPanes();
   }, [reloadPanes]);
 
+  useEffect(() => {
+    const open = new Set(runtimes.map((rt) => rt.id));
+    setUnread((current) => {
+      const next = new Set([...current].filter((id) => open.has(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [runtimes]);
+
   // One port per pane, held across renders — a fresh instance would resubscribe
   // the event stream and drop the frames in between.
   const panePorts = useMemo(() => {
@@ -151,6 +186,35 @@ export function App({ hub }: { hub: HubPort }) {
     return map;
   }, [hub, runtimes]);
   const activePort = panePorts.get(active) ?? panePorts.values().next().value ?? null;
+  attentionPort.current = activePort;
+
+  useEffect(() => {
+    const native = (window as unknown as WailsBind).go?.main?.App?.SetUnreadCount;
+    if (native) void native(unread.size).catch(() => {});
+    else void activePort?.setUnreadCount(unread.size).catch(() => {});
+  }, [activePort, unread.size]);
+
+  const markRead = useCallback((id: string) => {
+    if (!id) return;
+    setUnread((current) => {
+      if (!current.has(id)) return current;
+      const next = new Set(current);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const readVisible = () => {
+      if (document.visibilityState === "visible" && document.hasFocus()) markRead(activeRef.current);
+    };
+    window.addEventListener("focus", readVisible);
+    document.addEventListener("visibilitychange", readVisible);
+    return () => {
+      window.removeEventListener("focus", readVisible);
+      document.removeEventListener("visibilitychange", readVisible);
+    };
+  }, [markRead]);
 
   useEffect(() => {
     if (!activePort) return;
@@ -195,7 +259,13 @@ export function App({ hub }: { hub: HubPort }) {
   const onLook = useCallback(
     (next: Look) => {
       setLook(next);
-      activePort?.saveAppearance(next).then(setLook).catch(fail);
+      activePort?.saveAppearance(next).then(setLook).catch((e) => {
+        fail(e);
+        // Image input can be refused while any tab is working because changing
+        // it rebuilds the tool surface. Return every optimistic appearance
+        // control to the persisted answer rather than leaving a false switch.
+        void activePort.appearance().then(setLook).catch(() => {});
+      });
     },
     [activePort, fail],
   );
@@ -230,10 +300,10 @@ export function App({ hub }: { hub: HubPort }) {
     localStorage.setItem("rx-weight", weight);
   }, [contrast, weight]);
 
-  // A pane with no session file has never been written to — the empty one every
-  // window opens with. Opening a conversation takes it over instead of parking
-  // a blank column next to it.
-  const focusPane = useCallback((id: string) => swapping(() => setActive(id), "pane"), []);
+  const focusPane = useCallback((id: string) => swapping(() => {
+    setActive(id);
+    markRead(id);
+  }, "pane"), [markRead]);
   // Settings is the next layer over the whole screen and had entry but no exit: it
   // simply vanished on unmount. A view transition can animate out an element that
   // is absent from the new state, so the tree need not stay mounted.
@@ -250,24 +320,14 @@ export function App({ hub }: { hub: HubPort }) {
         focusPane(blank.id);
         return;
       }
-      // Same folder: the pane just rebinds, so nothing is torn down and a draft
-      // in its composer survives. The kernel refuses a path from another
-      // project's session dir, which is why the root has to match.
-      if (blank && req.sessionPath && blank.root === req.root) {
-        await panePorts.get(blank.id)?.resume(req.sessionPath);
-        setTakeover((prev) => ({ ...prev, [blank.id]: (prev[blank.id] ?? 0) + 1 }));
-        await reloadPanes();
-        focusPane(blank.id);
-        return;
-      }
+      // An unsent new session is a real tab, not spare storage for the next
+      // history row the user opens. Rebinding or retiring it here made it vanish
+      // merely because another conversation was selected.
       const rt = await hub.open(req);
-      // Another folder needs its own runtime, so the blank one is retired
-      // rather than left behind.
-      if (blank && blank.id !== rt.id) await hub.close(blank.id);
       await reloadPanes();
       focusPane(rt.id);
     },
-    [hub, reloadPanes, runtimes, panePorts, focusPane],
+    [hub, reloadPanes, runtimes, focusPane],
   );
 
   // Awaitable because deleting a conversation has to close its pane first and
@@ -474,6 +534,9 @@ export function App({ hub }: { hub: HubPort }) {
             onFocus={focusPane}
             onClose={closePanes}
             liveIds={liveIds}
+            attentionIds={attentionIds}
+            runningIds={runningIds}
+            unreadIds={unread}
             onRename={renameSession}
             onError={fail}
             adder={adder}
@@ -519,7 +582,7 @@ export function App({ hub }: { hub: HubPort }) {
               const port = panePorts.get(rt.id);
               return port ? (
                 <Pane
-                  key={`${rt.id}:${takeover[rt.id] ?? 0}`}
+                  key={rt.id}
                   rt={rt}
                   port={port}
                   title={tabs.find((tab) => tab.rt.id === rt.id)?.title ?? t("新会话")}
@@ -529,6 +592,8 @@ export function App({ hub }: { hub: HubPort }) {
                   onFocus={() => focusPane(rt.id)}
                   visible={rt.id === active}
                   onReport={onReport}
+                  onDraft={onDraft}
+                  imageInputEnabled={look.imageInputEnabled !== false}
                   // Panes, not just the tree: the first turn gives this pane a
                   // session path, and until /runtimes reports it the pane still
                   // looks blank — the next history row would take it over.

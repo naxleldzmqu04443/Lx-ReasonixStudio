@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { t } from "../i18n";
-import type { Protocol, ProviderCheck, ProviderEdit, ProviderEntry, ProviderProbe } from "../port/port";
+import type { Protocol, ProviderCheck, ProviderDraft, ProviderEdit, ProviderEntry, ProviderProbe } from "../port/port";
 import { AddProvider } from "./AddProvider";
 import { EditConn } from "./EditConn";
 import { KIND_LABEL, accountKey, accountLabel, disambiguate, hostOf } from "./vendors";
@@ -16,10 +16,7 @@ export type Port = {
   providers(): Promise<ProviderEntry[]>;
   protocols(): Promise<Protocol[]>;
   probeProvider(baseUrl: string, apiKey: string): Promise<ProviderProbe>;
-  saveProvider(draft: {
-    name: string; kind: string; baseUrl: string; apiKey: string; models: string[];
-    default: string; authHeader: boolean; noProxy: boolean; effort: string; vision: string[];
-  }): Promise<void>;
+  saveProvider(draft: ProviderDraft): Promise<void>;
   removeProvider(name: string): Promise<void>;
   checkProvider(name: string): Promise<ProviderCheck>;
   editProvider(edit: ProviderEdit): Promise<void>;
@@ -303,4 +300,3 @@ function Conn({
     </>
   );
 }
-

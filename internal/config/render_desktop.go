@@ -63,6 +63,12 @@ func renderDesktopSection(b *strings.Builder, c *Config) {
 	}
 	renderDesktopReasoningDisplayMode(b, c)
 	fmt.Fprintf(b, "display_mode = %q   # desktop: standard|compact transcript display mode\n", c.DesktopDisplayMode())
+	if c.Desktop.ImageInputEnabled != nil {
+		fmt.Fprintf(b, "image_input_enabled = %t   # desktop: user image attachments and built-in view_image tool\n", c.DesktopImageInputEnabled())
+	}
+	if c.Desktop.ShowImageEnabled != nil {
+		fmt.Fprintf(b, "show_image_enabled = %t   # desktop: expose the display-only show_image tool\n", c.DesktopShowImageEnabled())
+	}
 	if width := c.DesktopConversationWidth(); width == "full" {
 		fmt.Fprintf(b, "conversation_width = %q   # desktop: standard|full transcript width; empty = standard\n", width)
 	}

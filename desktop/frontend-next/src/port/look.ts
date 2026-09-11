@@ -40,6 +40,14 @@ export interface Appearance {
   readSize?: number;
   fontUi?: string;
   fontMono?: string;
+  // Custom Studio surface preference. Missing means enabled so upgrades keep
+  // the image workflow users already had.
+  imageInputEnabled?: boolean;
+  // Exposes the display-only show_image tool. Missing keeps upgrades enabled.
+  showImageEnabled?: boolean;
+  // Studio-only completion attention: toast delivery is conditional on the
+  // finished conversation not already being visible.
+  completionNotificationsEnabled?: boolean;
   wallpaper?: Wallpaper;
 }
 

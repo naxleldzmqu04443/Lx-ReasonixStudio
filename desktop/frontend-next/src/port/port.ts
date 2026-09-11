@@ -237,6 +237,21 @@ export interface AgentPort {
   // Naming the bytes is what stores them as that kind of file; unnamed bytes
   // must prove they are an image.
   attach(blob: Blob, name?: string): Promise<Attachment>;
+  // Copies an existing transcript image into the stable attachment store so
+  // the next user turn can quote the exact bytes that were selected.
+  referenceImage(path: string, name?: string): Promise<Attachment>;
+  // Reads an already referenced workspace image for the transcript viewer.
+  // It never copies or resizes the file; the host performs the same confined
+  // path checks as view_image before returning a full-resolution data URL.
+  attachmentPreview(path: string): Promise<{ dataUrl: string }>;
+  // Opens a true top-level desktop preview when the host supports one. False
+  // tells the shared UI to use its browser-safe in-page viewer instead.
+  openImagePreview(path: string): Promise<boolean>;
+  // Copies the decoded image pixels to the system clipboard. False means the
+  // browser build should try its Clipboard API fallback instead.
+  copyImage(path: string): Promise<boolean>;
+  notifyCompletion(title: string): Promise<void>;
+  setUnreadCount(count: number): Promise<void>;
   // Names what dropped paths are called inside a turn, in the order given.
   dropRefs(paths: string[]): Promise<DroppedRef[]>;
   // onGap fires when frames were lost beyond what the stream can replay, which
@@ -279,4 +294,3 @@ export interface AgentPort {
   setEffort(effort: string): Promise<void>;
   setGoal(text: string): Promise<void>;
 }
-

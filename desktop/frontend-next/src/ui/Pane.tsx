@@ -18,6 +18,7 @@ import { Metrics } from "./Metrics";
 import { arrowTabs } from "./tablist";
 import { useMarker } from "./marker";
 import { tokensPerSecond } from "../port/tokens";
+import { ImagePreviewProvider } from "./ImagePreview";
 
 // PaneReport is what the window's own chrome needs from whichever pane has
 // focus: everything else about a session stays inside the pane that owns it.
@@ -49,6 +50,8 @@ interface Props {
   // Every pane reports, not just the focused one: a tab has to show that the
   // conversation behind it is still working.
   onReport: (id: string, report: PaneReport) => void;
+  onDraft: (id: string, hasText: boolean) => void;
+  imageInputEnabled: boolean;
   // Off-screen panes stay mounted — their stream, transcript and scroll
   // position are exactly what a tab switch must not throw away.
   visible: boolean;
@@ -65,7 +68,7 @@ interface Props {
   onKeepHere: () => void;
 }
 
-function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, onReport, onSessionChanged, pulse, onSettings, needsProject, onOpenProject, onKeepHere }: Props) {
+function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, onReport, onDraft, imageInputEnabled, onSessionChanged, pulse, onSettings, needsProject, onOpenProject, onKeepHere }: Props) {
   const [s, dispatch] = useReducer(reduce, initialState);
   const [traj, trajDispatch] = useReducer(reduceTraj, initialTraj);
   const [status, setStatus] = useState<SessionStatus | null>(null);
@@ -83,6 +86,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
   const tabs = useRef<HTMLDivElement>(null);
   const tabMark = useMarker(tabs, '.tab[aria-selected="true"]', "x", [tab]);
   const startedAt = useRef(0);
+  const reportDraft = useCallback((hasText: boolean) => onDraft(rt.id, hasText), [onDraft, rt.id]);
   // Read by the 250ms tick without making it a dependency, so a delta arriving
   // between ticks does not restart the interval.
   const win = useRef(s.outWindow);
@@ -210,6 +214,11 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
   // `s.revision` is the narrower truth. Same for the rail's two panels below.
   /* eslint-disable react-hooks/exhaustive-deps */
   const paired = useMemo(() => pairCheckpoints(s.items, checkpoints), [s.revision, checkpoints]);
+  const imageIndexFloor = useMemo(() => s.items.reduce((max, item) => {
+    if (item.t !== "user") return max;
+    for (const match of item.text.matchAll(/\bimg_index="(\d+)"/g)) max = Math.max(max, Number(match[1]));
+    return max;
+  }, 0), [s.revision]);
   const counts = useMemo(() => {
     let steps = 0;
     let steer = 0;
@@ -386,6 +395,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
   }, [rt.id, onReport, status, title, counts.steer, run, s.running, blocked, cost]);
 
   return (
+    <ImagePreviewProvider port={port} active={visible} imageInputEnabled={imageInputEnabled} imageIndexFloor={imageIndexFloor}>
     <section
       className="pane"
       data-run={run}
@@ -463,7 +473,16 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
             ))}
           </div>
         )}
-        <Composer port={port} status={status} running={s.running && !blocked} onSubmit={submit} onChanged={refreshStatus} onError={fail} />
+        <Composer
+          port={port}
+          status={status}
+          running={s.running && !blocked}
+          imageInputEnabled={imageInputEnabled}
+          onDraft={reportDraft}
+          onSubmit={submit}
+          onChanged={refreshStatus}
+          onError={fail}
+        />
         {s.error && (
           <div className="errbar" role="alert">
             <span>{s.error}</span>
@@ -507,6 +526,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
           sideHost,
         )}
     </section>
+    </ImagePreviewProvider>
   );
 }
 

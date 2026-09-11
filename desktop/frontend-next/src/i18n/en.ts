@@ -67,6 +67,12 @@ export const EN: Record<string, string> = {
   "已下载 {name}": "Downloaded {name}",
   "度量": "Metrics",
   "工作区": "Workspaces",
+  "有已打开的会话": "Has open conversations",
+  "新建会话": "New conversation",
+  "时间未知": "Time unavailable",
+  "收起到 5 个": "Collapse to 5",
+  "再显示 {n} 个": "Show {n} more",
+  "显示全部（剩余 {n} 个）": "Show all ({n} remaining)",
   "收起工作区栏": "Collapse the workspace rail",
   "收起度量栏": "Collapse the metrics rail",
   "展开度量栏": "Show the metrics rail",
@@ -132,6 +138,8 @@ export const EN: Record<string, string> = {
 
   // ── 会话树 ───────────────────────────────────────────────────────
   "新会话": "New session",
+  "删除这个尚未发送的新会话？": "Delete this unsent new session?",
+  "没有会话记录文件，只会关闭这个标签": "No conversation file exists; only this tab will be closed",
   "新会话 {n}": "New session {n}",
   "从左边挑一个，或者在当前文件夹开一个新的": "Pick one on the left, or start a new one in this folder",
   "开一个新会话": "Start a new session",
@@ -195,6 +203,14 @@ export const EN: Record<string, string> = {
   "移除这张图":"Remove this image",
   "添加图片": "Add an image",
   "添加图片　也可以直接拖进来或粘贴": "Add an image　or just drop or paste one in",
+  "图片输入": "Image input",
+  "启用图片输入": "Enable image input",
+  "允许发送图片，并允许 AI 主动使用 view_image 检查本地图片。":
+    "Allow image attachments and let the AI actively inspect local images with view_image.",
+  "允许在输入框中选择、粘贴或拖入图片，也允许 AI 主动使用 view_image 检查本地图片。关闭后不影响文本和普通文件引用。":
+    "Allow images to be selected, pasted or dropped into the composer, and let AI actively inspect local images with view_image. Turning this off does not affect text or ordinary file references.",
+  "关闭后会隐藏图片按钮，并拒绝向新消息加入图片。":
+    "Hides the image button and prevents new images from being added to messages.",
   "当前模型不读图 · 将交给能读图的子代理": "This model does not read images · a subagent that does will take it",
   "没人说过这个模型读不读图 · 先按不读处理；在「连接」里勾上它就直接发":
     "Nobody has said whether this model reads images · treated as no for now; tick it under Connection to send them straight through",

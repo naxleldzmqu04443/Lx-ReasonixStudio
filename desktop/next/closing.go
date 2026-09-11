@@ -30,10 +30,17 @@ type closeState struct{ atomic.Int32 }
 
 // quitWindow is runtime.Quit behind a variable, so the close sequence can be
 // exercised without a Wails application behind the context.
-var quitWindow = runtime.Quit
+var (
+	quitWindow = runtime.Quit
+	hideWindow = runtime.WindowHide
+)
 
 // beginClose answers Wails' "may the window close?" — false lets it go.
 func (a *App) beginClose(ctx context.Context) (prevent bool) {
+	if a.background.Load() && a.closing.Load() == closeIdle {
+		hideWindow(ctx)
+		return true
+	}
 	if !a.closing.CompareAndSwap(closeIdle, closeSaving) {
 		// Clicking again while it saves makes nothing faster, and must not take
 		// the window down early either: only our own quit does that.
@@ -41,6 +48,29 @@ func (a *App) beginClose(ctx context.Context) (prevent bool) {
 	}
 	go a.finishClose(ctx)
 	return true
+}
+
+func (a *App) showWindow() {
+	if ctx := a.context(); ctx != nil {
+		runtime.WindowUnminimise(ctx)
+		runtime.WindowShow(ctx)
+		runtime.WindowSetAlwaysOnTop(ctx, true)
+		runtime.WindowSetAlwaysOnTop(ctx, false)
+	}
+}
+
+func (a *App) quitFromTray() {
+	ctx := a.context()
+	if ctx == nil || !a.closing.CompareAndSwap(closeIdle, closeSaving) {
+		return
+	}
+	go a.finishClose(ctx)
+}
+
+func (a *App) context() context.Context {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.ctx
 }
 
 // finishClose lands every pane and then asks the window to go, which comes back

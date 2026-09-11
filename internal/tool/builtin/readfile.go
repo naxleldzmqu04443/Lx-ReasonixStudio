@@ -272,7 +272,7 @@ func (r readFile) scan(src io.Reader, offset, limit int) (string, error) {
 // context on hex that answers nothing.
 func binaryRefusal(displayPath string, head []byte, external bool) error {
 	if kind := imageKind(head); kind != "" {
-		return fmt.Errorf("%s is a %s image; read_file reads text. Reference it as @%s — a model that reads images receives the picture itself, and one that cannot delegates with read_only_task", displayPath, kind, displayPath)
+		return fmt.Errorf("%s is a %s image; read_file reads text. Use view_image with this path so an image-capable model receives the picture", displayPath, kind)
 	}
 	if external {
 		return fmt.Errorf("binary file %s (NUL byte detected); not shown by read_file", displayPath)

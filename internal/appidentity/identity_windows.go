@@ -149,7 +149,13 @@ type loadedShortcut struct {
 }
 
 func ApplyToCurrentProcess() error {
-	id, err := windows.UTF16PtrFromString(AppUserModelID)
+	return ApplyIDToCurrentProcess(AppUserModelID)
+}
+
+// ApplyIDToCurrentProcess lets a separately branded shell use an isolated
+// taskbar identity without changing the shared Reasonix desktop identity.
+func ApplyIDToCurrentProcess(appID string) error {
+	id, err := windows.UTF16PtrFromString(appID)
 	if err != nil {
 		return err
 	}
@@ -158,8 +164,16 @@ func ApplyToCurrentProcess() error {
 }
 
 func RepairOwnedShortcuts(installRoot string) error {
+	return RepairOwnedShortcutsWithID(installRoot, AppUserModelID)
+}
+
+// RepairOwnedShortcutsWithID binds shortcuts owned by installRoot to appID.
+// A matching shortcut lets Explorer resolve the correct branded icon for an
+// explicit process AppUserModelID instead of borrowing another Reasonix app.
+func RepairOwnedShortcutsWithID(installRoot, appID string) error {
 	installRoot = filepath.Clean(strings.TrimSpace(installRoot))
-	if installRoot == "." || installRoot == "" {
+	appID = strings.TrimSpace(appID)
+	if installRoot == "." || installRoot == "" || appID == "" {
 		return nil
 	}
 	paths, discoveryErr := shortcutCandidates(installRoot)
@@ -187,7 +201,7 @@ func RepairOwnedShortcuts(installRoot string) error {
 		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 			continue
 		}
-		changed, err := repairOwnedShortcut(path, installRoot)
+		changed, err := repairOwnedShortcutWithID(path, installRoot, appID)
 		if err != nil {
 			if reasonixShortcutName(path) {
 				repairErr = errors.Join(repairErr, fmt.Errorf("%s: %w", path, err))
@@ -235,13 +249,24 @@ func shortcutCandidates(installRoot string) ([]string, error) {
 	add(filepath.Join(installRoot, "Reasonix.lnk"))
 	var resultErr error
 	resultErr = errors.Join(resultErr, addReasonixLinks(installRoot))
-	for _, folderID := range []*windows.KNOWNFOLDERID{windows.FOLDERID_Desktop, windows.FOLDERID_Programs} {
+	for _, folderID := range []*windows.KNOWNFOLDERID{windows.FOLDERID_Desktop, windows.FOLDERID_Programs, windows.FOLDERID_CommonPrograms} {
 		folder, err := knownFolderPath(folderID, windows.KF_FLAG_DEFAULT)
 		if err != nil {
 			resultErr = errors.Join(resultErr, err)
 			continue
 		}
 		add(filepath.Join(folder, "Reasonix.lnk"))
+		resultErr = errors.Join(resultErr, addReasonixLinks(folder))
+		entries, readErr := os.ReadDir(folder)
+		if readErr == nil {
+			for _, entry := range entries {
+				if entry.IsDir() && strings.HasPrefix(strings.ToLower(entry.Name()), "reasonix") {
+					resultErr = errors.Join(resultErr, addReasonixLinks(filepath.Join(folder, entry.Name())))
+				}
+			}
+		} else if !os.IsNotExist(readErr) {
+			resultErr = errors.Join(resultErr, readErr)
+		}
 	}
 	roaming, err := knownFolderPath(windows.FOLDERID_RoamingAppData, windows.KF_FLAG_DEFAULT)
 	if err != nil {
@@ -260,6 +285,10 @@ func reasonixShortcutName(path string) bool {
 }
 
 func repairOwnedShortcut(path, installRoot string) (bool, error) {
+	return repairOwnedShortcutWithID(path, installRoot, AppUserModelID)
+}
+
+func repairOwnedShortcutWithID(path, installRoot, appID string) (bool, error) {
 	shortcut, err := loadShortcut(path, stgmReadWrite)
 	if err != nil {
 		return false, err
@@ -277,10 +306,10 @@ func repairOwnedShortcut(path, installRoot string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if currentID == AppUserModelID {
+	if currentID == appID {
 		return false, nil
 	}
-	if err := shortcut.setAppUserModelID(AppUserModelID); err != nil {
+	if err := shortcut.setAppUserModelID(appID); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -296,6 +325,7 @@ func ownedShortcutTarget(target, installRoot string) bool {
 		filepath.Join(installRoot, "reasonix-launcher.exe"),
 		filepath.Join(installRoot, "Reasonix.exe"),
 		filepath.Join(installRoot, "reasonix-desktop.exe"),
+		filepath.Join(installRoot, "reasonix-studio.exe"),
 	} {
 		if sameWindowsPathOrFile(target, candidate) {
 			return true

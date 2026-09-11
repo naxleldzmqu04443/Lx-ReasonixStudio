@@ -174,6 +174,7 @@ func (a *Agent) askClass(ctx context.Context, systemPrompt, segment, affirmative
 			{Role: provider.RoleUser, Content: segment},
 		},
 		MaxTokens:      commandClassMaxOutTokens,
+		SessionID:      BranchID(a.sess.path),
 		EffortOverride: commandClassEffort,
 		Temperature:    classTemperature,
 	})

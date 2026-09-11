@@ -310,6 +310,41 @@ export class SsePort extends SseTheme implements AgentPort {
     return (await res.json()) as Attachment;
   }
 
+  async referenceImage(path: string, name?: string) {
+    const res = await fetch(this.base + "/attachments", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ path, name: name ?? "", mime: "image/png" }),
+    });
+    if (!res.ok) throw new HttpError(res.status, `/attachments: ${res.status} ${await res.text()}`);
+    return (await res.json()) as Attachment;
+  }
+
+  attachmentPreview(path: string) {
+    return this.get<{ dataUrl: string }>("/attachments/preview?path=" + encodeURIComponent(path));
+  }
+
+  async openImagePreview(path: string) {
+    const bind = (window as unknown as WailsBind).go?.main?.App?.OpenImagePreview;
+    if (!bind || !this.rt) return false;
+    return await bind(this.rt, path);
+  }
+
+  async copyImage(path: string) {
+    const bind = (window as unknown as WailsBind).go?.main?.App?.CopyImage;
+    if (!bind || !this.rt) return false;
+    return await bind(this.rt, path);
+  }
+
+  async notifyCompletion(title: string) {
+    await (window as unknown as WailsBind).go?.main?.App?.NotifyCompletion?.(title);
+  }
+
+  async setUnreadCount(count: number) {
+    await (window as unknown as WailsBind).go?.main?.App?.SetUnreadCount?.(count);
+  }
+
   dropRefs(paths: string[]) {
     return this.post0<DroppedRef[]>("/drop", { paths });
   }

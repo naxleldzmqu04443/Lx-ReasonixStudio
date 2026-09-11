@@ -2,6 +2,7 @@
 package serve
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -23,15 +24,19 @@ func (s *Server) editProvider(w http.ResponseWriter, r *http.Request) {
 	// empty" stay different answers: a client that does not show them must not
 	// silently clear the headers a gateway needs.
 	var body struct {
-		Name          string             `json:"name"`
-		BaseURL       string             `json:"baseUrl"`
-		APIKey        string             `json:"apiKey"`
-		Models        []string           `json:"models"`
-		Default       string             `json:"default"`
-		Vision        []string           `json:"vision"`
-		ContextWindow *int               `json:"contextWindow"`
-		Headers       *map[string]string `json:"headers"`
-		ExtraBody     *map[string]any    `json:"extraBody"`
+		Name            string                              `json:"name"`
+		BaseURL         string                              `json:"baseUrl"`
+		APIKey          string                              `json:"apiKey"`
+		Models          []string                            `json:"models"`
+		Default         string                              `json:"default"`
+		Vision          []string                            `json:"vision"`
+		ContextWindow   *int                                `json:"contextWindow"`
+		MaxOutputTokens *int                                `json:"maxOutputTokens"`
+		Thinking        *string                             `json:"thinking"`
+		ModelOverrides  *map[string]providerModelLimitsView `json:"modelOverrides"`
+		Headers         *map[string]string                  `json:"headers"`
+		SessionIDHeader *string                             `json:"sessionIdHeader"`
+		ExtraBody       *map[string]any                     `json:"extraBody"`
 		// Which request shape this endpoint controls thinking with. No probe
 		// answers it — a relay forwards a vendor's models under its own name —
 		// so the declaration has to come from whoever knows what is behind it.
@@ -74,8 +79,34 @@ func (s *Server) editProvider(w http.ResponseWriter, r *http.Request) {
 		}
 		entry.ContextWindow = *body.ContextWindow
 	}
+	if body.MaxOutputTokens != nil || body.Thinking != nil || body.ModelOverrides != nil {
+		maxOutput := entry.MaxOutputTokens
+		thinking := entry.Thinking
+		limits := modelLimitsOf(entry)
+		if body.MaxOutputTokens != nil {
+			maxOutput = *body.MaxOutputTokens
+		}
+		if body.Thinking != nil {
+			thinking = *body.Thinking
+		}
+		if body.ModelOverrides != nil {
+			limits = *body.ModelOverrides
+		}
+		if err := applyProviderCompatibility(entry, entry.ContextWindow, maxOutput, thinking, limits); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+	}
 	if body.Headers != nil {
 		entry.Headers = trimmedHeaders(*body.Headers)
+	}
+	if body.SessionIDHeader != nil {
+		value := strings.TrimSpace(*body.SessionIDHeader)
+		if value != "" && !sessionIDHeaderRE.MatchString(value) {
+			writeErr(w, http.StatusBadRequest, errors.New("session ID header name contains unsupported characters"))
+			return
+		}
+		entry.SessionIDHeader = value
 	}
 	if body.ReasoningProtocol != nil {
 		stored, ok := config.StoredReasoningProtocol(*body.ReasoningProtocol)
@@ -112,6 +143,74 @@ func (s *Server) editProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func applyProviderCompatibility(entry *config.ProviderEntry, contextWindow, maxOutputTokens int, thinking string, limits map[string]providerModelLimitsView) error {
+	if contextWindow < 0 {
+		return errors.New("context window cannot be negative")
+	}
+	if maxOutputTokens < -1 {
+		return errors.New("maximum output tokens must be -1, 0, or a positive number")
+	}
+	thinking = strings.ToLower(strings.TrimSpace(thinking))
+	switch thinking {
+	case "", "enabled", "disabled", "adaptive":
+	default:
+		return fmt.Errorf("unsupported thinking mode %q", thinking)
+	}
+	entry.ContextWindow = contextWindow
+	entry.MaxOutputTokens = maxOutputTokens
+	entry.Thinking = thinking
+	selected := make(map[string]bool, len(entry.Models))
+	for _, model := range entry.Models {
+		selected[model] = true
+	}
+	if entry.ModelOverrides == nil {
+		entry.ModelOverrides = make(map[string]config.ProviderModelOverride)
+	}
+	for model, override := range entry.ModelOverrides {
+		if !selected[model] {
+			delete(entry.ModelOverrides, model)
+			continue
+		}
+		limit, ok := limits[model]
+		if ok {
+			if limit.ContextWindow < 0 {
+				return fmt.Errorf("model %q context window cannot be negative", model)
+			}
+			if limit.MaxOutputTokens < -1 {
+				return fmt.Errorf("model %q maximum output tokens must be -1, 0, or a positive number", model)
+			}
+			override.ContextWindow = limit.ContextWindow
+			override.MaxOutputTokens = limit.MaxOutputTokens
+		} else {
+			override.ContextWindow = 0
+			override.MaxOutputTokens = 0
+		}
+		if override.ContextWindow == 0 && override.MaxOutputTokens == 0 && override.Vision == nil && override.ReasoningProtocol == "" && len(override.SupportedEfforts) == 0 && override.DefaultEffort == "" {
+			delete(entry.ModelOverrides, model)
+		} else {
+			entry.ModelOverrides[model] = override
+		}
+	}
+	for model, limit := range limits {
+		if !selected[model] {
+			continue
+		}
+		if limit.ContextWindow < 0 {
+			return fmt.Errorf("model %q context window cannot be negative", model)
+		}
+		if limit.MaxOutputTokens < -1 {
+			return fmt.Errorf("model %q maximum output tokens must be -1, 0, or a positive number", model)
+		}
+		if _, ok := entry.ModelOverrides[model]; !ok && (limit.ContextWindow != 0 || limit.MaxOutputTokens != 0) {
+			entry.ModelOverrides[model] = config.ProviderModelOverride{ContextWindow: limit.ContextWindow, MaxOutputTokens: limit.MaxOutputTokens}
+		}
+	}
+	if len(entry.ModelOverrides) == 0 {
+		entry.ModelOverrides = nil
+	}
+	return nil
 }
 
 // applyVisionSelection makes the panel's list the whole answer. The provider-wide

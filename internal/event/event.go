@@ -299,6 +299,9 @@ type Tool struct {
 	// Execution is optional local shell metadata (ToolResult). Never sent to
 	// model providers; omitempty keeps old wire readers compatible.
 	Execution *ShellExecution
+	// ImagePath is a durable local preview copy for view_image results. It is
+	// display metadata only and never becomes provider-visible tool text.
+	ImagePath string
 	// Workspace mutation metadata is host-only and is omitted from eventwire.
 	WorkspaceMutation bool
 	WorkspacePaths    []string

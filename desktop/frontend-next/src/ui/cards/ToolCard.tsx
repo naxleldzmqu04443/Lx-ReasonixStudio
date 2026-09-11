@@ -12,6 +12,7 @@ import { parsePlan } from "../../state/session";
 import { DiffView } from "./DiffView";
 import { Term, ToolOutput } from "./ToolOutput";
 import { ExtensionView } from "./ExtensionView";
+import { ShowImageThumbnail, ViewImageLink } from "../ImagePreview";
 
 // The spec pops a symbol as it settles — colour arriving is the finish signal.
 // Only the transition may fire it: a restored transcript is all settled cards,
@@ -118,6 +119,8 @@ export function ToolCard({
   // one claim — done, still going, or stuck — so the card says the claim rather
   // than the object carrying it.
   const goal = tool.name === "update_goal" ? goalUpdate(tool.args) : null;
+	const sourceImagePath = shown === "view_image" || shown === "show_image" ? argOf(tool.args, "path", "file_path") : "";
+	const imagePath = sourceImagePath ? (tool.imagePath || sourceImagePath) : "";
   return (
     <div className="call" data-k={KINDED.has(categoryOf(shown)) ? categoryOf(shown) : undefined} data-running={running ? "" : undefined}>
       <div className="g">
@@ -161,7 +164,10 @@ export function ToolCard({
               {goal.reason && <span className="rs">{goal.reason}</span>}
             </div>
           )}
-          {!tool.diff && !goal && tool.name !== "todo_write" && tool.output && !echoed && children.length === 0 && (
+		  {imagePath && children.length === 0 && (shown === "show_image"
+		    ? <ShowImageThumbnail path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />
+		    : <ViewImageLink path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />)}
+          {!imagePath && !tool.diff && !goal && tool.name !== "todo_write" && tool.output && !echoed && children.length === 0 && (
             <ToolOutput name={shown} text={tool.output} bound={tool.bound} id={tool.id} />
           )}
             </>
@@ -203,6 +209,8 @@ export function ToolCard({
 
 function NestedCall({ tool }: { tool: Tool }) {
   const shown = tool.resolvedName || tool.name;
+	const sourceImagePath = shown === "view_image" || shown === "show_image" ? argOf(tool.args, "path", "file_path") : "";
+	const imagePath = sourceImagePath ? (tool.imagePath || sourceImagePath) : "";
   return (
     <div className="call" data-k={KINDED.has(categoryOf(shown)) ? categoryOf(shown) : undefined}>
       <div className="g">
@@ -216,7 +224,10 @@ function NestedCall({ tool }: { tool: Tool }) {
           <CardArg raw={tool.args} />
           <Cost tools={[tool]} />
         </div>
-        {tool.output && (
+		{imagePath && <div className="out">{shown === "show_image"
+		  ? <ShowImageThumbnail path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />
+		  : <ViewImageLink path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />}</div>}
+        {!imagePath && tool.output && (
           <div className="out">
             <Term text={tool.output.slice(0, 400)} />
           </div>

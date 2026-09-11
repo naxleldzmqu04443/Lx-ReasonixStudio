@@ -39,8 +39,18 @@ export interface ProviderEntry {
   // endpoints do not report, and headers / extra body are what a relay demands
   // on top of the protocol.
   contextWindow?: number;
+  maxOutputTokens?: number;
+  // Explicit thinking.type override. Empty lets the protocol/model decide.
+  thinking?: "" | "enabled" | "disabled" | "adaptive";
+  modelOverrides?: Record<string, ProviderModelLimits>;
   headers?: Record<string, string>;
+  sessionIdHeader?: string;
   extraBody?: Record<string, unknown>;
+}
+
+export interface ProviderModelLimits {
+  contextWindow?: number;
+  maxOutputTokens?: number;
 }
 
 // One wire format a source may be saved as, as the kernel declares it. The
@@ -106,7 +116,11 @@ export interface ProviderEdit {
   // clear headers a gateway needs. 0 is a real window: it turns automatic
   // compaction off for this source.
   contextWindow?: number;
+  maxOutputTokens?: number;
+  thinking?: string;
+  modelOverrides?: Record<string, ProviderModelLimits>;
   headers?: Record<string, string>;
+  sessionIdHeader?: string;
   extraBody?: Record<string, unknown>;
   // Which request shape controls thinking here. "" is auto — no declaration,
   // which leaves the registry in charge. Omitted still means "leave it alone".
@@ -125,6 +139,14 @@ export interface ProviderDraft {
   noProxy: boolean;
   effort: string;
   vision: string[];
+  contextWindow?: number;
+  maxOutputTokens?: number;
+  thinking?: string;
+  modelOverrides?: Record<string, ProviderModelLimits>;
+  headers?: Record<string, string>;
+  sessionIdHeader?: string;
+  extraBody?: Record<string, unknown>;
+  reasoningProtocol?: string;
 }
 
 // What the opening sequence still owes a machine with no usable key. GET

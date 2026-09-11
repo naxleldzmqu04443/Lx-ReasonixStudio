@@ -397,6 +397,7 @@ func toWireTool(t event.Tool) *Tool {
 		ArgChars: t.ArgChars, Refreshed: t.Refreshed,
 		ParentID: t.ParentID, AttemptID: t.AttemptID,
 		Diff: t.Diff, Added: t.Added, Removed: t.Removed,
+		ImagePath: t.ImagePath,
 	}
 	if b := t.Bound; b.Kind != event.BoundWhole {
 		wt.Bound = &Bound{
@@ -443,6 +444,7 @@ type Tool struct {
 	Removed       int             `json:"removed,omitempty"`
 	Profile       *Profile        `json:"profile,omitempty"`
 	Execution     *ShellExecution `json:"execution,omitempty"`
+	ImagePath     string          `json:"imagePath,omitempty"`
 }
 
 // ShellExecution is the JSON form of event.ShellExecution (local UI metadata).

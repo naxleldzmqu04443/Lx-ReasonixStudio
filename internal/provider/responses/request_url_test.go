@@ -13,13 +13,17 @@ func TestStreamUsesConfiguredRequestURLExactly(t *testing.T) {
 		if r.URL.RequestURI() != "/custom/responses/?token=1" {
 			t.Errorf("request URI = %q, want /custom/responses/?token=1", r.URL.RequestURI())
 		}
+		if r.Header.Get("x-opencode-session") != "conversation-123" {
+			t.Errorf("session id header = %q", r.Header.Get("x-opencode-session"))
+		}
 		writeEvents(w, `{"type":"response.completed","response":{"id":"resp_1","usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}`)
 	}))
 	defer server.Close()
 
 	collect(t, New(Config{
 		Name: "custom-responses", APIKey: "key", BaseURL: server.URL + "/base", RequestURL: server.URL + "/custom/responses/?token=1", Model: "m", Mode: "stateless",
-	}), provider.Request{Messages: []provider.Message{{Role: provider.RoleUser, Content: "hi"}}})
+		Extra: map[string]any{"session_id_header": "x-opencode-session"},
+	}), provider.Request{Messages: []provider.Message{{Role: provider.RoleUser, Content: "hi"}}, SessionID: "conversation-123"})
 }
 
 func TestFactoryUsesRequestURLAndIgnoresLegacyChatURL(t *testing.T) {

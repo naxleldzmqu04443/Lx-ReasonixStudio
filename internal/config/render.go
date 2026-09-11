@@ -283,6 +283,9 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 			if len(p.Headers) > 0 {
 				fmt.Fprintf(&b, "headers     = %s   # extra static request headers; keep secrets in api_key_env\n", renderStringMap(p.Headers))
 			}
+			if p.SessionIDHeader != "" {
+				fmt.Fprintf(&b, "session_id_header = %q   # request header receiving the stable conversation id\n", p.SessionIDHeader)
+			}
 			if len(p.ExtraBody) > 0 {
 				fmt.Fprintf(&b, "extra_body  = %s   # extra top-level JSON request body fields for compatible gateways\n", renderAnyMap(p.ExtraBody))
 			}
@@ -959,6 +962,9 @@ func RenderTOMLProjectDelta(c *Config) string {
 			}
 			if len(p.Headers) > 0 {
 				fmt.Fprintf(&b, "headers     = %s\n", renderStringMap(p.Headers))
+			}
+			if p.SessionIDHeader != "" {
+				fmt.Fprintf(&b, "session_id_header = %q\n", p.SessionIDHeader)
 			}
 			if len(p.ExtraBody) > 0 {
 				fmt.Fprintf(&b, "extra_body  = %s\n", renderAnyMap(p.ExtraBody))

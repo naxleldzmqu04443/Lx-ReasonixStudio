@@ -50,6 +50,7 @@ type treeSession struct {
 	Name      string `json:"name"`
 	Title     string `json:"title,omitempty"`
 	Turns     int    `json:"turns,omitempty"`
+	UpdatedAt int64  `json:"updatedAt,omitempty"`
 	RuntimeID string `json:"runtimeId,omitempty"`
 	// Copies are this conversation's conflict-recovery copies. A save that
 	// keeps conflicting writes one file per turn, all under the one title, and
@@ -59,10 +60,40 @@ type treeSession struct {
 
 func (h *Hub) registerTreeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /tree", h.tree)
+	mux.HandleFunc("GET /tree/sessions/detail", h.sessionDetail)
 	mux.HandleFunc("POST /tree/workspaces", h.addWorkspace)
 	mux.HandleFunc("POST /tree/workspaces/remove", h.removeWorkspace)
 	mux.HandleFunc("POST /tree/sessions/remove", h.removeSession)
 	mux.HandleFunc("POST /tree/sessions/rename", h.renameSession)
+}
+
+// sessionDetail reads the first user-authored message only when its tooltip is
+// opened. Keeping it out of GET /tree preserves the sidecar-only fast path for
+// large histories while the detail itself remains lossless instead of showing
+// the sidebar's deliberately shortened fallback title.
+func (h *Hub) sessionDetail(w http.ResponseWriter, r *http.Request) {
+	path, err := filepath.Abs(strings.TrimSpace(r.URL.Query().Get("path")))
+	if err != nil || !store.IsSessionTranscriptName(filepath.Base(path)) {
+		refuse(w, http.StatusBadRequest, codeSessionBadPath, "the session path could not be resolved", nil)
+		return
+	}
+	if !h.ownsSessionDir(filepath.Dir(path)) {
+		refuse(w, http.StatusForbidden, "session.outside_workspace", "path outside a known workspace", nil)
+		return
+	}
+	users, err := agent.LoadSessionUserMessages(path)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	detail := ""
+	for _, user := range users {
+		if text := titleSource(user.Text); text != "" {
+			detail = text
+			break
+		}
+	}
+	writeJSON(w, map[string]string{"detail": detail})
 }
 
 // tree answers the whole sidebar in one request: every remembered workspace
@@ -126,7 +157,10 @@ func (h *Hub) workspaceSessions(root string, open map[string]string) []treeSessi
 		folds := si.Recovered && runtimeID == ""
 		if folds {
 			if at, ok := lead[recoveryLineageRoot(si, byID)]; ok {
-				out[at].Copies = append(out[at].Copies, treeSession{Path: si.Path, Name: name, Turns: si.Turns})
+				out[at].Copies = append(out[at].Copies, treeSession{
+					Path: si.Path, Name: name, Turns: si.Turns,
+					UpdatedAt: agent.SessionContentModTime(si.Path).UnixMilli(),
+				})
 				continue
 			}
 		}
@@ -143,7 +177,8 @@ func (h *Hub) workspaceSessions(root string, open map[string]string) []treeSessi
 			lead[recoveryLineageRoot(si, byID)] = len(out)
 		}
 		out = append(out, treeSession{
-			Path: si.Path, Name: name, Title: title, Turns: si.Turns, RuntimeID: runtimeID,
+			Path: si.Path, Name: name, Title: title, Turns: si.Turns,
+			UpdatedAt: agent.SessionContentModTime(si.Path).UnixMilli(), RuntimeID: runtimeID,
 		})
 	}
 	return out
@@ -328,11 +363,14 @@ func (h *Hub) roots() []rootRef {
 		seen[dir] = true
 		out = append(out, rootRef{dir: dir, remembered: saved[dir]})
 	}
-	for _, rt := range h.Runtimes() {
-		add(rt.Server.Controller().WorkspaceRoot())
-	}
 	for _, dir := range Workspaces() {
 		add(dir)
+	}
+	// A runtime can exist for the launch directory before the user has chosen
+	// to remember it. Append those only after the persisted recent-first list;
+	// otherwise runtime creation order resets the sidebar on every launch.
+	for _, rt := range h.Runtimes() {
+		add(rt.Server.Controller().WorkspaceRoot())
 	}
 	return out
 }

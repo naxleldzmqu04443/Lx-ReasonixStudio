@@ -3,6 +3,7 @@ import { money } from "../i18n/format";
 import { t } from "../i18n";
 import type { ModelEntry } from "../port/port";
 import { accountKey, accountLabel, disambiguate } from "./vendors";
+import { compactTokens } from "./providerFormat";
 
 // Models only. Which protocol reaches them is the connection's business, chosen
 // once above — an earlier version put a route selector on every row, so picking
@@ -60,11 +61,7 @@ export function activeKind(v: Vendor, current?: string): string {
 
 function contextLabel(tokens?: number): string {
   if (!tokens || tokens <= 0) return "";
-  if (tokens >= 1_000_000) {
-    const m = tokens / 1_000_000;
-    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
-  }
-  return `${Math.round(tokens / 1024)}K`;
+  return compactTokens(tokens);
 }
 
 function priceLabel(m: ModelEntry): string {

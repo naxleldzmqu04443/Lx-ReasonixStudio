@@ -8,6 +8,8 @@ var ChineseTraditional = Messages{
 	NoConfigYet:     "還沒有設定 — 現在來設定一下吧。",
 
 	PickWorkspaceTitle: "選擇工作目錄 · 也可以在這裡新建一個",
+	TrayOpen:           "打開 Reasonix Studio",
+	TrayQuit:           "離開 Reasonix",
 	InitHint:           "專案記憶（AGENTS.md）在會話內由模型生成：執行 `reasonix`，然後 `/init` —— 模型會分析程式碼庫並寫入。設定請用 `reasonix setup`。",
 
 	ChatTip:                 "對話上下文將跨輪保留。輸入 'exit' 或按 Ctrl-D 退出。",
@@ -583,6 +585,7 @@ var ChineseTraditional = Messages{
 	ImagesNotReadable:          "當前模型不讀圖 — 已附 %d 張，改由委派的子代理去看",
 	ImagesNeedVisionRole:       "當前模型不讀圖 — 已附 %d 張，現在沒人讀得了。%s 能讀圖：到 設定 › 模型 › 分工 裡把「看圖」指給它。",
 	ImagesDropped:              "當前模型不讀圖 — 已附 %d 張，會在送出去之前被丟掉。設定裡沒有任何模型能讀圖。",
+	ImagesUnfit:                "有 %d 張附件沒有送出去，因為任何模型都不會接收它：%s",
 	GoalPausedReason:           "使用者手動暫停",
 	GoalPausedFmt:              "目標已暫停（%s）— 使用 /goal resume 繼續",
 	GoalRuntimeFmt:             "執行狀態：輪次 %d · 請求 %d · token %d · 工作時間 %s",

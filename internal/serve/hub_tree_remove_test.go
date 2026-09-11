@@ -15,14 +15,77 @@ import (
 )
 
 func writeSessionAt(t *testing.T, path string) {
+	writeSessionText(t, path, "hello")
+}
+
+func writeSessionText(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatalf("mkdir session dir: %v", err)
 	}
 	s := agent.NewSession("sys")
-	s.Add(provider.Message{Role: provider.RoleUser, Content: "hello"})
+	s.Add(provider.Message{Role: provider.RoleUser, Content: text})
 	if err := s.SaveSnapshot(path); err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)
+	}
+}
+
+func TestSessionDetailReturnsTheUnshortenedFirstMessage(t *testing.T) {
+	t.Setenv("REASONIX_HOME", t.TempDir())
+	root := t.TempDir()
+	h := NewHub(HubOptions{})
+	hubRuntime(t, h, root)
+	path := filepath.Join(SessionDirFor(root), "detail.jsonl")
+	want := "这个项目上传失败，但我上传的文件很大；这里必须保留完整内容，不能变成列表标题后面的三个点。"
+	writeSessionText(t, path, want)
+
+	req := httptest.NewRequest(http.MethodGet, "/tree/sessions/detail?path="+path, nil)
+	response := httptest.NewRecorder()
+	h.sessionDetail(response, req)
+	if response.Code != http.StatusOK {
+		t.Fatalf("GET detail = %d: %s", response.Code, response.Body.String())
+	}
+	var body struct {
+		Detail string `json:"detail"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Detail != want {
+		t.Fatalf("detail = %q, want %q", body.Detail, want)
+	}
+}
+
+func TestSessionDetailReturnsUserTextInsteadOfComposedProviderInput(t *testing.T) {
+	t.Setenv("REASONIX_HOME", t.TempDir())
+	root := t.TempDir()
+	h := NewHub(HubOptions{})
+	hubRuntime(t, h, root)
+	path := filepath.Join(SessionDirFor(root), "composed.jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := agent.NewSession("sys")
+	s.Add(provider.Message{
+		Role:       provider.RoleUser,
+		Content:    "<workspace>internal context</workspace>\n\u4f60\u597d",
+		RawContent: "\u4f60\u597d",
+	})
+	if err := s.SaveSnapshot(path); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/tree/sessions/detail?path="+path, nil)
+	response := httptest.NewRecorder()
+	h.sessionDetail(response, req)
+	var body struct {
+		Detail string `json:"detail"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Detail != "\u4f60\u597d" {
+		t.Fatalf("detail = %q, want only user-authored text", body.Detail)
 	}
 }
 

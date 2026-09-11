@@ -995,6 +995,37 @@ func TestOfficialDeepSeekResponsesIgnoresVisionMetadata(t *testing.T) {
 	}
 }
 
+func TestOfficialDeepSeekResponsesHonorsExplicitVisionMetadata(t *testing.T) {
+	c := New(Config{
+		Name: "deepseek", BaseURL: "https://api.deepseek.com", Model: "deepseek-v5-vision",
+		Extra: map[string]any{"vision": true, "vision_model_explicit": true},
+	}).(*client)
+	if !c.vision {
+		t.Fatal("explicit model-scoped vision must override the automatic DeepSeek catalog")
+	}
+	body, _, _ := c.buildRequestBody(provider.Request{Messages: []provider.Message{{
+		Role: provider.RoleUser, Content: "what is this",
+		Images: []string{"data:image/png;base64,AAAA"},
+	}}})
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		t.Fatalf("marshal request body: %v", err)
+	}
+	if !bytes.Contains(encoded, []byte("input_image")) || !bytes.Contains(encoded, []byte("base64,AAAA")) {
+		t.Fatalf("explicit DeepSeek Responses request omitted image payload: %s", encoded)
+	}
+}
+
+func TestOfficialDeepSeekResponsesHonorsExplicitVisionDisable(t *testing.T) {
+	c := New(Config{
+		Name: "deepseek", BaseURL: "https://api.deepseek.com", Model: "deepseek-v4-flash-vision-exp",
+		Extra: map[string]any{"vision": false, "vision_model_explicit": true},
+	}).(*client)
+	if c.vision {
+		t.Fatal("an explicit image-input disable must override the automatic catalog")
+	}
+}
+
 func TestResponseFormatJSONObjectOnWire(t *testing.T) {
 	// text.format.type=json_object must be serialized when requested, and
 	// the request body must stay byte-identical without it (cache stability).

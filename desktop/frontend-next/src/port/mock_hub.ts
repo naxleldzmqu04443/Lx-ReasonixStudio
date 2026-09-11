@@ -63,6 +63,10 @@ export class MockHub implements HubPort {
     );
   }
 
+  sessionDetail(path: string) {
+    return Promise.resolve(`完整会话内容：${path}`);
+  }
+
   addWorkspace(path: string) {
     if (!this.roots.includes(path)) this.roots.push(path);
     return Promise.resolve<TreeWorkspace>({ root: path, name: path.split("/").pop() ?? path, remembered: true, sessions: [] });
