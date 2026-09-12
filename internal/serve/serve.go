@@ -510,6 +510,7 @@ func (s *Server) routes() http.Handler {
 	s.registerPluginRoutes(mux)
 	s.registerThemeRoutes(mux)
 	s.registerAppearanceRoutes(mux)
+	s.registerCompactionRatioRoutes(mux)
 	s.registerSurfaceRoutes(mux)
 	s.registerInboxRoutes(mux)
 	s.registerProviderRoutes(mux)

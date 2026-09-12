@@ -28,6 +28,7 @@ import { Usage } from "./Usage";
 import { Storage } from "./Storage";
 import { Appearance, SCHEMES } from "./Appearance";
 import { ScopeBar } from "./CapabilityScope";
+import { CompactionRatio } from "./CompactionRatio";
 
 const PRESETS: [Preset, string, string][] = [
   ["balanced", "均衡", "做到模型认为做完为止。日常用这档"],
@@ -623,6 +624,7 @@ export function Settings({ port, status, theme, onTheme, contrast, onContrast, w
                   onClick={() => onLook({ ...look, completionNotificationsEnabled: look.completionNotificationsEnabled !== true })}
                 />
               </div>
+              <CompactionRatio port={port} onChanged={onChanged} />
             </Group>
           )}
 

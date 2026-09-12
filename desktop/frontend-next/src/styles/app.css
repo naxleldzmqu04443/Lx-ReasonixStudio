@@ -3104,6 +3104,51 @@
   .lrow .sa + .sc { margin-left: 8px }
   .lrow .sc { margin-left: auto; flex: none; font: var(--w-reg) 10.5px var(--mono); color: var(--faint) }
 
+  .cratio { padding: 14px 12px 13px; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair) }
+  .cratio-hd { display: flex; align-items: flex-start; gap: 18px }
+  .cratio-hd .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px }
+  .cratio-hd .lb { font: var(--w-reg) 12.5px var(--ui); color: var(--text) }
+  .cratio-hd .ds { font: var(--w-reg) 11.5px/1.55 var(--ui); color: var(--muted) }
+  .cratio-num {
+    flex: none; width: 78px; height: 30px; padding: 0 9px; border: 1px solid var(--border); border-radius: var(--r-xs);
+    background: var(--raised); color: var(--text); text-align: right; font: var(--w-med) 11.5px var(--mono);
+  }
+  .cratio-num[aria-invalid="true"] { border-color: var(--err) }
+  .cratio-num:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px }
+  .cratio-num::-webkit-inner-spin-button,
+  .cratio-num::-webkit-outer-spin-button { margin: 0; appearance: none }
+  .cratio-num { appearance: textfield }
+  .cratio-slide { position: relative; height: 24px; margin-top: 10px }
+  .cratio-track, .cratio-fill, .cratio-block {
+    position: absolute; top: 9px; height: 5px; border-radius: var(--r-pill); pointer-events: none;
+  }
+  .cratio-track { left: 0; right: 0; background: var(--overlay) }
+  .cratio-fill { left: 0; width: var(--cratio); background: var(--accent) }
+  .cratio-block { background: color-mix(in srgb, var(--text) 8%, var(--bg)) }
+  .cratio-block[data-side="left"] { left: 0; width: 10% }
+  .cratio-block[data-side="right"] { right: 0; width: 10% }
+  .cratio-thumb {
+    position: absolute; left: var(--cratio); top: 4px; width: 15px; height: 15px; border-radius: 50%;
+    background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+    transform: translateX(-50%); pointer-events: none;
+  }
+  .cratio-slide input { position: absolute; inset: 0; width: 100%; margin: 0; opacity: 0; cursor: pointer }
+  .cratio-slide input:disabled { cursor: default }
+  .cratio-scale { position: relative; height: 19px; color: var(--ghost); font: var(--w-reg) 10.5px var(--mono) }
+  .cratio-scale span { position: absolute; transform: translateX(-50%) }
+  .cratio-scale span:first-child { left: 0; transform: none }
+  .cratio-scale span:nth-child(2) { left: 10% }
+  .cratio-scale span:nth-child(3) { left: 90% }
+  .cratio-scale span:last-child { right: 0; transform: none }
+  .cratio-foot { display: flex; justify-content: space-between; gap: 18px; color: var(--ghost); font: var(--w-reg) 10.5px var(--ui) }
+  .cratio-foot .current { flex: none; color: var(--accent); font-family: var(--mono) }
+  .cratio-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 30px; margin-top: 8px }
+  .cratio-note { min-width: 0; color: var(--faint); font: var(--w-reg) 11px/1.4 var(--ui) }
+  .cratio-note[data-state="bad"] { color: var(--err) }
+  .cratio-note[data-state="ok"] { color: var(--ok) }
+  .cratio .act[data-primary] { flex: none; border-color: var(--accent); background: var(--accent); color: var(--accent-fg) }
+  .cratio .act[data-primary]:disabled { border-color: var(--border); background: transparent; color: var(--ghost) }
+
   /* 技能行比服务表多一列：怎么才能跑起来。这一列不是装饰 —— 它是这张表跟
      斜杠菜单的区别所在，所以它排在能力标签前面，靠说明文字右边。 */
   .skrow { display: flex; align-items: baseline; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--hair) }

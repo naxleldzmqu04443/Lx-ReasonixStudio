@@ -51,6 +51,11 @@ export interface Appearance {
   wallpaper?: Wallpaper;
 }
 
+export interface CompactionRatioSettings {
+  ratio: number;
+  defaultRatio: number;
+}
+
 export interface Wallpaper {
   // Content-addressed, so the bytes at this address never change.
   url: string;

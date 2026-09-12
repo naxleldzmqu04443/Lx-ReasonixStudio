@@ -1,5 +1,5 @@
 import { SseHttp } from "./sse_http";
-import type { Appearance } from "./port";
+import type { Appearance, CompactionRatioSettings } from "./port";
 
 // The appearance half of the port. Chained the way the fixture's faces are, so
 // SsePort satisfies AgentPort in one declaration and each subject keeps its own
@@ -23,6 +23,12 @@ export class SseLook extends SseHttp {
       focusX: look.wallpaper?.focusX ?? 0.5,
       focusY: look.wallpaper?.focusY ?? 0.5,
     });
+  }
+  compactionRatio() {
+    return this.get<CompactionRatioSettings>("/compaction-ratio");
+  }
+  saveCompactionRatio(ratio: number) {
+    return this.post0<CompactionRatioSettings>("/compaction-ratio", { ratio });
   }
 
   // JSON, not raw bytes: csrfGuard admits nothing else, which is what stops a

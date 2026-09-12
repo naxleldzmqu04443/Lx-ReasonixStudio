@@ -1,5 +1,5 @@
 import { HttpError } from "./port";
-import type { Appearance } from "./port";
+import type { Appearance, CompactionRatioSettings } from "./port";
 import { STORAGE as LANG } from "../i18n";
 
 // The appearance half of the fixture. It is held in memory rather than written
@@ -14,6 +14,7 @@ export class MockLook {
   // reported "follow the machine" on every reload and yanked the window back —
   // the switch looked broken in development and nowhere else.
   private look: Appearance = { language: localStorage.getItem(LANG) ?? undefined };
+  private ratio: CompactionRatioSettings = { ratio: 0.85, defaultRatio: 0.85 };
 
   async appearance(): Promise<Appearance> {
     return this.look;
@@ -22,6 +23,18 @@ export class MockLook {
   async saveAppearance(look: Appearance): Promise<Appearance> {
     this.look = { ...look, wallpaper: this.look.wallpaper && { ...this.look.wallpaper, ...look.wallpaper } };
     return this.look;
+  }
+
+  async compactionRatio(): Promise<CompactionRatioSettings> {
+    return { ...this.ratio };
+  }
+
+  async saveCompactionRatio(ratio: number): Promise<CompactionRatioSettings> {
+    if (!Number.isFinite(ratio) || ratio < 0.1 || ratio > 0.9 || Math.abs(ratio * 100 - Math.round(ratio * 100)) > 1e-9) {
+      throw new HttpError(400, "ratio must be between 0.10 and 0.90", { code: "compaction_ratio.invalid" });
+    }
+    this.ratio = { ...this.ratio, ratio };
+    return { ...this.ratio };
   }
 
   // The kernel refuses with a code, so the fixture does too — otherwise the

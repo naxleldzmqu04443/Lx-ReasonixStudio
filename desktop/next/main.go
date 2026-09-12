@@ -71,7 +71,7 @@ var apiPaths = map[string]bool{
 	"/memory": true, "/network": true, "/shell": true, "/todos": true, "/providers": true,
 	"/changes": true, "/attachments": true, "/attachments/preview": true, "/drop": true, "/roles": true,
 	"/themes": true, "/extensions": true, "/plugins": true, "/surfaces": true,
-	"/welcome": true, "/appearance": true,
+	"/welcome": true, "/appearance": true, "/compaction-ratio": true,
 	"/permissions": true, "/sandbox": true, "/storage": true, "/usage": true,
 }
 

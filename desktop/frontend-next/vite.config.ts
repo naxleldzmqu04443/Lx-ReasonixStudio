@@ -12,7 +12,7 @@ const ROUTES = [
   // The hub's own surface, plus /rt — every pane's requests carry that prefix,
   // so without it a second session's traffic answers with the SPA shell.
   "/runtimes", "/tree", "/rt",
-  "/appearance",
+  "/appearance", "/compaction-ratio",
   "/events", "/history", "/status", "/submit", "/cancel", "/approve", "/answer",
   "/plan", "/goal", "/resume", "/models", "/tool-approval-mode", "/preset",
   "/model", "/effort", "/new", "/sessions", "/delete-session", "/provider-setup",

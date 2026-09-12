@@ -17,6 +17,7 @@ const SAID: Record<string, string> = {
   "busy.change_effort": "有活儿在跑，先停下再改推理强度",
   "busy.change_workspace": "有活儿在跑，先停下再换工作区",
   "busy.reload_extensions": "有活儿在跑，先停下再重载扩展",
+  "busy.global_rebuild": "有会话正在工作，等任务结束后再保存这个设置",
 
   // ── 冲突：有东西挡着 ─────────────────────────────────────────────
   "workspace.has_open_panes": "这个文件夹还有 {n} 个打开的面板，先关掉再移除",
@@ -69,6 +70,7 @@ const SAID: Record<string, string> = {
   "provider.bad_reasoning_protocol": "不认识「{protocol}」这种思考协议",
   "provider.extra_body_null": "额外设置里「{path}」不能是空值（null）",
   "provider.no_websearch_wire": "这个协议没有让端点自己搜索的写法",
+  "compaction_ratio.invalid": "压缩阈值只能填写 0.10–0.90 之间、最多两位小数的数值",
 
   // ── 来源：连接与授权 ─────────────────────────────────────────────
   "provider.editing_disabled": "这台服务器不让改模型来源",
