@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -92,6 +93,46 @@ func TestContextManagerPersistsAndRestoresBlockedFailureFingerprint(t *testing.T
 	}
 	if resumedProvider.calls != 0 {
 		t.Fatalf("resumed blocked fingerprint retried summary %d times", resumedProvider.calls)
+	}
+}
+
+func TestContextManagerStopsAfterThreeFailedRoundsAndLetsTheNextMessageRetry(t *testing.T) {
+	p := &failingSummaryProvider{}
+	sess := &Session{Messages: []provider.Message{
+		{Role: provider.RoleSystem, Content: "system"},
+		{Role: provider.RoleUser, Content: "task"},
+		{Role: provider.RoleAssistant, Content: strings.Repeat("old work ", 500)},
+		{Role: provider.RoleUser, Content: "current"},
+		{Role: provider.RoleAssistant, Content: "tail"},
+	}}
+	a := New(p, tool.NewRegistry(), sess, Options{ContextWindow: 10_000, CompactRatio: 0.85, RecentKeep: 2}, event.Discard)
+	policy := ContextPreparePolicy{Trigger: CompactionTriggerPressure, ObservedInputTokens: 8600}
+	addClosedToolRound := func(id string) {
+		sess.Add(provider.Message{Role: provider.RoleAssistant, ToolCalls: []provider.ToolCall{{ID: id, Name: "read", Arguments: "{}"}}})
+		sess.Add(provider.Message{Role: provider.RoleTool, ToolCallID: id, Name: "read", Content: "done"})
+	}
+
+	for round := 1; round <= compactionFailureLimit; round++ {
+		_, err := a.contextManager().Prepare(context.Background(), policy)
+		if round < compactionFailureLimit && err != nil {
+			t.Fatalf("round %d = %v, want task to continue", round, err)
+		}
+		if round == compactionFailureLimit && !errors.Is(err, ErrCompactionFailureLimit) {
+			t.Fatalf("round %d = %v, want stop sentinel", round, err)
+		}
+		if round < compactionFailureLimit {
+			addClosedToolRound(fmt.Sprintf("call-%d", round))
+		}
+	}
+	if a.sess.compaction.failures.Consecutive != 0 {
+		t.Fatalf("streak after stop = %d, want 0", a.sess.compaction.failures.Consecutive)
+	}
+	sess.Add(provider.Message{Role: provider.RoleUser, Content: "continue after inspecting the provider"})
+	if _, err := a.contextManager().Prepare(context.Background(), policy); err != nil {
+		t.Fatalf("new user continuation was immediately stopped: %v", err)
+	}
+	if a.sess.compaction.failures.Consecutive != 1 {
+		t.Fatalf("fresh streak = %d, want 1", a.sess.compaction.failures.Consecutive)
 	}
 }
 

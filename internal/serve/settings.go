@@ -119,6 +119,7 @@ func (s *Server) effort(w http.ResponseWriter, r *http.Request) {
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	used, window := s.ctl().ContextSnapshot()
 	hit, miss := s.ctl().SessionCache()
+	timers := s.ctl().ScheduleSnapshot()
 	sess := map[string]any{
 		"label":            s.ctl().Label(),
 		"running":          s.ctl().Running(),
@@ -136,6 +137,9 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"window":           window,
 		"cacheHit":         hit,
 		"cacheMiss":        miss,
+		"runDurationMs":    s.ctl().SessionWorkDurationMs(),
+		"scheduleCount":    len(timers.Items),
+		"timerActive":      timers.Enabled && len(timers.Items) > 0,
 	}
 	if u := s.ctl().LastUsage(); u != nil {
 		sess["lastUsage"] = u

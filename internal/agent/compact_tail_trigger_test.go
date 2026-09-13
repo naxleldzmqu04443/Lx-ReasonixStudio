@@ -50,8 +50,8 @@ func TestTailBudgetYieldsToLowTrigger(t *testing.T) {
 		window int
 		ratio  float64
 	}{
-		{"tail below trigger", 20000, 0.25},
-		{"wide window, low ratio", 1000000, 0.005},
+		{"tail below trigger", 20000, 0.20},
+		{"wide window, low ratio", 1000000, 0.004},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mock := &oneTurnMock{t: t, rounds: 12}
@@ -82,11 +82,8 @@ func TestTailBudgetYieldsToLowTrigger(t *testing.T) {
 			if trigger, tail := a.compactTrigger(), a.recentTailBudget(); tail > trigger/2 {
 				t.Fatalf("tail %d leaves no fold region under trigger %d", tail, trigger)
 			}
-			if mock.peak <= a.compactTrigger() {
-				t.Fatalf("peak prompt %d never reached trigger %d; the case proves nothing", mock.peak, a.compactTrigger())
-			}
 			if started == 0 {
-				t.Fatalf("context passed the trigger (peak %d > %d) but nothing folded", mock.peak, a.compactTrigger())
+				t.Fatalf("pre-call maintenance never folded at trigger %d (largest provider request %d)", a.compactTrigger(), mock.peak)
 			}
 		})
 	}

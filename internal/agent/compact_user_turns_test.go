@@ -103,8 +103,8 @@ func TestSubagentInheritsUserTurnRetention(t *testing.T) {
 	}
 
 	child := New(&fakeProvider{reply: "ok"}, tool.NewRegistry(), &Session{}, opts, event.Discard)
-	if got, want := child.keptUserTurnsBudget(), int(32_000*keptUserTurnsWindowFrac); got != want {
-		t.Fatalf("child retention budget = %d, want %d scaled to its own window", got, want)
+	if got, want := child.keptUserTurnsBudget(), int(32_000*0.85*keptUserTurnsTriggerFrac); got != want {
+		t.Fatalf("child retention budget = %d, want %d scaled to its own threshold", got, want)
 	}
 	kept, _, retention, _ := child.partitionFoldForProjection([]provider.Message{
 		{Role: provider.RoleUser, Content: "parent instruction: do not touch the public API"},

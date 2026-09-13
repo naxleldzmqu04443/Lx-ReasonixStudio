@@ -50,10 +50,6 @@ type sessionRuntime struct {
 	todoMu    sync.Mutex
 	todoState []evidence.TodoItem
 
-	// budgetNotice latches which context-pressure rung the model has already
-	// been told about. Plain fields: the run loop is the only reader/writer.
-	budgetNotice budgetNoticeLatch
-
 	// lastPrefixShape records the previous provider request's cacheable prefix
 	// so usage events can explain prefix churn on the next request. Carried
 	// across a conversation swap; see sessionCarryOver.
@@ -73,6 +69,7 @@ func (r *sessionRuntime) reset(s *Session) {
 	r.cacheMiss.Store(0)
 	r.output.reset()
 	r.missingReasoning = missingReasoningWatch{}
+	r.compaction = compactionProgress{}
 	// Keyed on a rewrite counter that restarts with the new transcript, so a
 	// carried-over entry could answer for history this session never had.
 	r.coveredHash.Store(nil)
@@ -80,9 +77,6 @@ func (r *sessionRuntime) reset(s *Session) {
 	r.compactionState = CompactionState{} // lineage change; disk reloaded on Resume
 	r.cacheState = CacheStateUnknown
 	r.compactionMu.Unlock()
-	r.compaction.stuck = false
-	r.compaction.lastTurn.Store(0)
-	r.budgetNotice = budgetNoticeLatch{}
 }
 
 // session returns the bound conversation under the lock that guards the

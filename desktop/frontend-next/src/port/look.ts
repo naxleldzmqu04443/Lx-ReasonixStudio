@@ -48,6 +48,8 @@ export interface Appearance {
   // Studio-only completion attention: toast delivery is conditional on the
   // finished conversation not already being visible.
   completionNotificationsEnabled?: boolean;
+  // Enables durable AI-created conversation reminders. Missing means on.
+  builtinTimerEnabled?: boolean;
   wallpaper?: Wallpaper;
 }
 

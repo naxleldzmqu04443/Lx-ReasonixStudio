@@ -52,6 +52,7 @@ type appearanceView struct {
 	ImageInputEnabled              bool           `json:"imageInputEnabled"`
 	ShowImageEnabled               bool           `json:"showImageEnabled"`
 	CompletionNotificationsEnabled bool           `json:"completionNotificationsEnabled"`
+	BuiltinTimerEnabled            bool           `json:"builtinTimerEnabled"`
 	Wallpaper                      *wallpaperView `json:"wallpaper,omitempty"`
 }
 
@@ -69,8 +70,8 @@ func appearanceDir() string {
 	return filepath.Join(config.MemoryUserDir(), "appearance")
 }
 
-func viewOf(a config.AppearanceConfig, language string, imageInputEnabled, showImageEnabled, completionNotificationsEnabled bool) appearanceView {
-	out := appearanceView{Language: language, Zoom: a.Zoom, ReadSize: a.ReadSize, FontUI: a.FontUI, FontMono: a.FontMono, ImageInputEnabled: imageInputEnabled, ShowImageEnabled: showImageEnabled, CompletionNotificationsEnabled: completionNotificationsEnabled}
+func viewOf(a config.AppearanceConfig, language string, imageInputEnabled, showImageEnabled, completionNotificationsEnabled, builtinTimerEnabled bool) appearanceView {
+	out := appearanceView{Language: language, Zoom: a.Zoom, ReadSize: a.ReadSize, FontUI: a.FontUI, FontMono: a.FontMono, ImageInputEnabled: imageInputEnabled, ShowImageEnabled: showImageEnabled, CompletionNotificationsEnabled: completionNotificationsEnabled, BuiltinTimerEnabled: builtinTimerEnabled}
 	if a.Wallpaper.File != "" {
 		out.Wallpaper = &wallpaperView{
 			URL:     "/appearance/wallpaper/" + a.Wallpaper.File,
@@ -89,7 +90,7 @@ func (s *Server) appearance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, viewOf(cfg.Desktop.Appearance, cfg.DesktopLanguage(), cfg.DesktopImageInputEnabled(), cfg.DesktopShowImageEnabled(), cfg.Notifications.Enabled && cfg.Notifications.TurnDone))
+	writeJSON(w, viewOf(cfg.Desktop.Appearance, cfg.DesktopLanguage(), cfg.DesktopImageInputEnabled(), cfg.DesktopShowImageEnabled(), cfg.Notifications.Enabled && cfg.Notifications.TurnDone, cfg.DesktopBuiltinTimerEnabled()))
 }
 
 // Sizes are clamped rather than rejected: a value out of range is a slider
@@ -104,6 +105,7 @@ func (s *Server) saveAppearance(w http.ResponseWriter, r *http.Request) {
 		ImageInputEnabled              *bool   `json:"imageInputEnabled"`
 		ShowImageEnabled               *bool   `json:"showImageEnabled"`
 		CompletionNotificationsEnabled *bool   `json:"completionNotificationsEnabled"`
+		BuiltinTimerEnabled            *bool   `json:"builtinTimerEnabled"`
 		Opacity                        float64 `json:"opacity"`
 		Dim                            float64 `json:"dim"`
 		FocusX                         float64 `json:"focusX"`
@@ -118,7 +120,9 @@ func (s *Server) saveAppearance(w http.ResponseWriter, r *http.Request) {
 	imageInputChanging := body.ImageInputEnabled != nil && imageInputWasEnabled != *body.ImageInputEnabled
 	showImageWasEnabled := edit.DesktopShowImageEnabled()
 	showImageChanging := body.ShowImageEnabled != nil && showImageWasEnabled != *body.ShowImageEnabled
-	runtimeChanging := imageInputChanging || showImageChanging
+	builtinTimerWasEnabled := edit.DesktopBuiltinTimerEnabled()
+	builtinTimerChanging := body.BuiltinTimerEnabled != nil && builtinTimerWasEnabled != *body.BuiltinTimerEnabled
+	runtimeChanging := imageInputChanging || showImageChanging || builtinTimerChanging
 	if runtimeChanging && currentModelRef(s.ctl()) != "" {
 		var err error
 		if s.hub != nil {
@@ -150,6 +154,9 @@ func (s *Server) saveAppearance(w http.ResponseWriter, r *http.Request) {
 	if body.ShowImageEnabled != nil {
 		_ = edit.SetDesktopShowImageEnabled(*body.ShowImageEnabled)
 	}
+	if body.BuiltinTimerEnabled != nil {
+		_ = edit.SetDesktopBuiltinTimerEnabled(*body.BuiltinTimerEnabled)
+	}
 	if body.CompletionNotificationsEnabled != nil {
 		edit.Notifications.Enabled = *body.CompletionNotificationsEnabled
 		edit.Notifications.TurnDone = true
@@ -173,7 +180,7 @@ func (s *Server) saveAppearance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, viewOf(edit.Desktop.Appearance, edit.DesktopLanguage(), edit.DesktopImageInputEnabled(), edit.DesktopShowImageEnabled(), edit.Notifications.Enabled && edit.Notifications.TurnDone))
+	writeJSON(w, viewOf(edit.Desktop.Appearance, edit.DesktopLanguage(), edit.DesktopImageInputEnabled(), edit.DesktopShowImageEnabled(), edit.Notifications.Enabled && edit.Notifications.TurnDone, edit.DesktopBuiltinTimerEnabled()))
 }
 
 func (s *Server) uploadWallpaper(w http.ResponseWriter, r *http.Request) {
@@ -214,7 +221,7 @@ func (s *Server) uploadWallpaper(w http.ResponseWriter, r *http.Request) {
 	if prev != "" && prev != name {
 		_ = os.Remove(filepath.Join(appearanceDir(), prev))
 	}
-	writeJSON(w, viewOf(edit.Desktop.Appearance, edit.DesktopLanguage(), edit.DesktopImageInputEnabled(), edit.DesktopShowImageEnabled(), edit.Notifications.Enabled && edit.Notifications.TurnDone))
+	writeJSON(w, viewOf(edit.Desktop.Appearance, edit.DesktopLanguage(), edit.DesktopImageInputEnabled(), edit.DesktopShowImageEnabled(), edit.Notifications.Enabled && edit.Notifications.TurnDone, edit.DesktopBuiltinTimerEnabled()))
 }
 
 func (s *Server) clearWallpaper(w http.ResponseWriter, r *http.Request) {

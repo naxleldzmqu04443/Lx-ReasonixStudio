@@ -356,13 +356,7 @@ func visibleContext(a *Agent) []provider.Message {
 	if a == nil {
 		return nil
 	}
-	if msgs := a.sess.compactionState.Projection.Messages; len(msgs) > 0 {
-		return msgs
-	}
-	if a.sess.conversation != nil {
-		return a.sess.conversation.Snapshot()
-	}
-	return nil
+	return a.modelVisibleMessages()
 }
 
 func hasCompactionSummary(msgs []provider.Message) bool {

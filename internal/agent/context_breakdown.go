@@ -8,13 +8,15 @@ import "reasonix/internal/provider"
 // Each figure uses the estimator the compaction thresholds use, so the parts
 // describe the same prompt the gauge does.
 type ContextBreakdown struct {
-	System int `json:"system"` // system prompt: base instructions, memory, skills
-	Tools  int `json:"tools"`  // tool schemas the provider is sent
-	User   int `json:"user"`   // what the user typed
-	Reply  int `json:"reply"`  // what the model said
-	Output int `json:"output"` // what tools returned
-	Total  int `json:"total"`
-	Window int `json:"window"`
+	System          int `json:"system"` // system prompt: base instructions, memory, skills
+	Tools           int `json:"tools"`  // tool schemas the provider is sent
+	User            int `json:"user"`   // what the user typed
+	Reply           int `json:"reply"`  // what the model said
+	Output          int `json:"output"` // what tools returned
+	Total           int `json:"total"`
+	Window          int `json:"window"`
+	CompactAt       int `json:"compact_at"`
+	CompactionCount int `json:"compaction_count"`
 }
 
 // ContextBreakdown measures the visible request one message class at a time.
@@ -24,10 +26,14 @@ func (a *Agent) ContextBreakdown() ContextBreakdown {
 	}
 	visible := a.modelVisibleMessages()
 	out := ContextBreakdown{
-		Total:  a.ContextUsedTokens(),
-		Window: a.ContextWindow(),
-		Tools:  a.classTokens(nil, true),
+		Total:     a.ContextUsedTokens(),
+		Window:    a.ContextWindow(),
+		CompactAt: a.compactTrigger(),
+		Tools:     a.classTokens(nil, true),
 	}
+	a.sess.compactionMu.Lock()
+	out.CompactionCount = a.sess.compactionState.CompactionCount
+	a.sess.compactionMu.Unlock()
 	for _, class := range []struct {
 		role provider.Role
 		to   *int

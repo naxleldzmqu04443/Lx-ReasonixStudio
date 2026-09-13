@@ -146,16 +146,16 @@ type Tool interface {
 transcript，仅在唯一自动阈值被跨越时安装 provider 可见的短 **checkpoint**。
 
 - 每个 provider 声明 `context_window`（tokens）。唯一自动触发值是
-  `agent.compact_ratio`（默认 **0.85**；预设 0.70 / 0.80 / 0.85；范围 0.65–0.85）。
+  `agent.compact_ratio`（默认 **0.85**；桌面端可设置 0.10–0.90）。
   `triggerTokens = floor(context_window × compact_ratio)`。
 - **阈值以下**绝不改写历史：不摘要、不安装 prune/snip projection、不写 sidecar、
   不增加 projection version、不发维护事件。任何改写都会使该点之后的 prompt 缓存失效。
-- **达到阈值**时运行 **一次** 摘要事务：
+- **达到阈值**时在每次模型请求前运行维护；同一长工具循环可以在新增完整调用/结果后再次压缩：
   `稳定前缀 + 一个结构化摘要 + 最近原文尾部`。
-  正常验收：候选 ≤ 窗口 50%、严格小于源、且低于 `triggerTokens`；**不会**向 50% 回填。
-  典型落地约占窗口 10%–30%。
-  内部构造预算（非用户设置）：
-  `recentTailBudget = clamp(window×10%, 32K, 96K)`，摘要输出上限 **16K**。
+  候选必须严格小于源且低于 `triggerTokens`。压缩后目标为 `triggerTokens×40%`，
+  但完整工具事务、keep 规则或固定前缀可使结果超过目标；不会为了达到比例而拆断完整单元。
+  内部构造预算均以 `triggerTokens` 为基数：最近原文尾部 10%、较早用户原文 5%、
+  单代折叠召回 10%。
 - **用户轮次不交给摘要器裁决**：折叠区内的每条 user turn 在预算内原样保留（单条
   ≤1500 tokens，合计 `min(8192, window×5%)`，从最旧开始）。理由是丢失的不对称
   性——第 4 轮说的"不许改 public API"只存在于 transcript 里，它约束的代码却能从
@@ -177,22 +177,28 @@ transcript，仅在唯一自动阈值被跨越时安装 provider 可见的短 **
   用户侧常用值：`32768` 普通编码/控费，`65536` 重推理/长工具链，`131072` 仅在反复
   `finish_reason=length` 时再考虑。负数为在协议允许时省略。仅在发送阶段按剩余
   窗口裁剪，**绝不**改变 `triggerTokens` 或维护时机。计费按实际 completion，不按配置上限。
-- 巨型工具结果只在**第一次**进入模型前限长：`Content` 为稳定 ≤32KB 可见版；
+- 巨型工具结果在**第一次**进入模型前仍会即时截断/落盘：`Content` 为稳定的有界可见版；
   超限时 `RawContent` 保存完整原文。后续维护不得回头改写。`ModelMessages` 会去掉
-  `RawContent`，provider 序列化与缓存 hash 永不包含它。
-- 自动维护只在 `ContextManager.Prepare` 中规划一次，输入为当前 projection 加上
+  `RawContent`，provider 序列化与缓存 hash 永不包含它。达到阈值时，可见工具结果若仍
+  大于 8192 bytes，会先保留头 4096 bytes 与尾 1024 bytes；canonical 原文不变，若已
+  恢复足够空间则跳过摘要。
+- 自动维护在每次 sampling 前的 `ContextManager.Prepare` 中规划，输入为当前 projection 加上
   append-only canonical tail；canonical 永不改写。后续阈值合并
-  **上一摘要 + 新增历史** 为单条 digest（无 multi-span、无应用层重试）。
-  失败以 generation 为边界记录 `blocked`/`failed`，同 generation 不自动再付费；
-  手动 `compress` 可重试。
+  **上一摘要 + 新增历史** 为单条 digest；只在工具调用及其结果闭合后越过该边界。
+  相同输入的失败不会重复付费；新增闭合工作改变输入后可继续尝试。摘要 checkpoint 明确
+  要求模型从 pending next step 直接继续，不因压缩致谢或提前结束。
+- 摘要流分别采用 90 秒首字超时、45 秒流式空闲超时和 15 分钟总上限；每收到一个 chunk
+  只续期空闲计时。超时在同一压缩轮次内自动重试一次，整轮仍失败才累计连续异常；成功提交
+  checkpoint，或确定性剪枝已将完整请求降到阈值以下，都会清零。连续三轮失败时停止当前
+  任务并立即清空活动计数，用户发送下一条消息即可正常重新开始。
 - 旧多阈值键（`soft_compact_ratio`、`tool_result_snip_ratio`、
   `compact_force_ratio`、`cold_resume_prune`、`context_editing`）在普通启动时删除，
   运行时忽略。不再使用 provider 原生 tool clearing；所有 provider 走本地 summary
   checkpoint。
 - `keep` / `recent_keep` 与活跃工具轮次仍受保护。重启只恢复既有 checkpoint，
   不重新摘要、不重放时间线卡片。
-- 完整历史保留在会话 transcript 中；`history` tool 提供 BM25 检索。新 checkpoint
-  不再创建 prune archive。
+- 完整历史保留在会话 transcript 中；`recall` 可按位置读取或 BM25 搜索当前会话已折叠
+  原文，`history` 提供跨会话 BM25 检索。新 checkpoint 不再创建 prune archive。
 
 `history` tool 支持对 session 与归档进行 BM25 搜索；`memory` tool 用于检索自动记忆，
 `remember` 与 `forget` 负责写入和归档。每个真实用户回合前，Reasonix 会用原始用户消息执行

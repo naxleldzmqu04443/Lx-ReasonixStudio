@@ -83,6 +83,8 @@ type agentServices struct {
 	// just-made memory change into the next turn, so it applies this session
 	// without touching the cache-stable prefix.
 	memQueue memory.Queue
+	// schedule is present only on the root conversation executor.
+	schedule tool.ScheduleRuntime
 }
 
 // newAgentServices binds the collaborators New resolved. It exists so New stays

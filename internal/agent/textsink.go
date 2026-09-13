@@ -126,8 +126,13 @@ func (s *TextSink) Emit(e event.Event) {
 
 	case event.CompactionDone:
 		c := e.Compaction
+		if c.Status == "failed" || c.Status == "stopped" || c.Status == "cancelled" {
+			fmt.Fprintln(s.out, dimText("  ⋯ compaction did not take effect: "+c.Reason))
+			s.wroteAnything = true
+			break
+		}
 		if c.Summary == "" {
-			break // aborted pass — the caller's Notice already explained why
+			break
 		}
 		fmt.Fprintln(s.out, dimText(fmt.Sprintf("  ⋯ compacted %d messages (%s)", c.Messages, c.Trigger)))
 		for ln := range strings.SplitSeq(strings.TrimRight(c.Summary, "\n"), "\n") {

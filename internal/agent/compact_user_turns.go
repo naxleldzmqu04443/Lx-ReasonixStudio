@@ -56,20 +56,17 @@ func (a *Agent) keepUserTurns(region []provider.Message, keep []bool) userTurnRe
 // keptUserTurnsBudget caps what user turns may spend of the checkpoint.
 // Hoisting them unbounded is what made an earlier revision pad candidates past
 // the acceptance ceiling, which fails compaction outright rather than degrading
-// it — so a bound stays, but it scales with the window instead of stopping at a
-// fixed token count, and the user can name their own.
+// it — so a bound stays, but it scales with the user's compaction trigger
+// instead of stopping at a fixed token count, and the user can name their own.
 func (a *Agent) keptUserTurnsBudget() int {
 	if a.budgets.UserTurnKeepTokens > 0 {
 		return a.budgets.UserTurnKeepTokens
 	}
-	window := a.effectiveContextWindow()
-	if window <= 0 {
+	trigger := a.compactTrigger()
+	if trigger <= 0 {
 		return keptUserTurnsFloorTokens
 	}
-	// A fraction and nothing else: an absolute floor on top of it would let a
-	// small window spend a large share of itself on retention, which pads the
-	// candidate past the acceptance ceiling and fails the fold outright.
-	return max(1, int(float64(window)*keptUserTurnsWindowFrac))
+	return max(1, int(float64(trigger)*keptUserTurnsTriggerFrac))
 }
 
 // noticeDroppedUserTurns reports the turns the budget could not hold. Without

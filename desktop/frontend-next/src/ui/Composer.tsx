@@ -46,6 +46,7 @@ interface Props {
   port: AgentPort;
   status: SessionStatus | null;
   running: boolean;
+  resized: boolean;
   imageInputEnabled: boolean;
   // Only the empty/non-empty edge matters to the workspace indicator. Keeping
   // that edge here avoids lifting every keystroke into the whole app.
@@ -91,7 +92,7 @@ function releaseChip(c: Chip) {
 let chipSeq = 0;
 const chipId = () => `c${++chipSeq}`;
 
-export function Composer({ port, status, running, imageInputEnabled, onDraft, onSubmit, onChanged, onError }: Props) {
+export function Composer({ port, status, running, resized, imageInputEnabled, onDraft, onSubmit, onChanged, onError }: Props) {
   const [text, setText] = useState("");
   // The caret decides which token is being completed, so it is state here
   // rather than something read off the element when a menu happens to open.
@@ -165,6 +166,13 @@ export function Composer({ port, status, running, imageInputEnabled, onDraft, on
       el.setSelectionRange(pending.current, pending.current);
       pending.current = null;
     }
+    // A manual height gives the editor the remaining flex space in the
+    // composer. Leaving the auto-grow inline height behind would pin it to the
+    // last typed line count and produce an empty strip above the controls.
+    if (resized) {
+      el.style.removeProperty("height");
+      return;
+    }
     // CSS caps the top at five lines; the element still has to be told to grow.
     // The floor is not decoration: under an interface zoom, scrollHeight is not
     // in the same units the height we write back is, and the two engines do not
@@ -174,7 +182,7 @@ export function Composer({ port, status, running, imageInputEnabled, onDraft, on
     const line = parseFloat(getComputedStyle(el).lineHeight) || 22;
     el.style.height = "auto";
     el.style.height = `${Math.max(line, el.scrollHeight)}px`;
-  }, [text]);
+  }, [text, resized]);
 
   // Attachments ride into the turn as path references, exactly as they do from
   // the CLI — the host saved the bytes, the turn parser resolves the token. A

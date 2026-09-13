@@ -624,6 +624,17 @@ export function Settings({ port, status, theme, onTheme, contrast, onContrast, w
                   onClick={() => onLook({ ...look, completionNotificationsEnabled: look.completionNotificationsEnabled !== true })}
                 />
               </div>
+              <div className="lrow">
+                <span className="tx">
+                  <span className="lb">{t("启用内置定时器")}</span>
+                  <span className="ds">{t("允许 AI 创建、查看和停止会话内提醒。关闭后暂停触发和创建，已有定时器会保留。")}</span>
+                </span>
+                <Switch
+                  on={look.builtinTimerEnabled !== false}
+                  label={t("启用内置定时器")}
+                  onClick={() => onLook({ ...look, builtinTimerEnabled: look.builtinTimerEnabled === false })}
+                />
+              </div>
               <CompactionRatio port={port} onChanged={onChanged} />
             </Group>
           )}

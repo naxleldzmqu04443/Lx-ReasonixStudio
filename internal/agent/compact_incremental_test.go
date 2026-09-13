@@ -73,6 +73,37 @@ func TestIncrementalFoldSummarizesPriorDigestPlusNewWork(t *testing.T) {
 	}
 }
 
+func TestOneActiveToolLoopCanCompactRepeatedly(t *testing.T) {
+	const active = int64(99)
+	prov := &recordingProvider{reply: "rolling digest"}
+	sess := &Session{Messages: []provider.Message{
+		{Role: provider.RoleSystem, Content: "sys"},
+		{Role: provider.RoleUser, Content: "root task"},
+		{Role: provider.RoleAssistant, Content: strings.Repeat("older work ", 1200)},
+		{Role: provider.RoleUser, Content: "continue the same task", CreatedAt: active},
+		{Role: provider.RoleAssistant, ToolCalls: []provider.ToolCall{{ID: "c1", Name: "read_file", Arguments: `{}`}}},
+		{Role: provider.RoleTool, ToolCallID: "c1", Name: "read_file", Content: strings.Repeat("first closed result ", 900)},
+	}}
+	a := New(prov, tool.NewRegistry(), sess, Options{ContextWindow: 40_000, CompactRatio: 0.24, RecentKeep: 2}, event.Discard)
+	a.activeTurnCreatedAt.Store(active)
+
+	if err := a.compact(context.Background(), CompactionTriggerPressure, "", true); err != nil {
+		t.Fatalf("first in-turn compact: %v", err)
+	}
+	firstCovered := a.sess.compactionState.Projection.CoveredCount
+	sess.Add(provider.Message{Role: provider.RoleAssistant, ToolCalls: []provider.ToolCall{{ID: "c2", Name: "grep", Arguments: `{}`}}})
+	sess.Add(provider.Message{Role: provider.RoleTool, ToolCallID: "c2", Name: "grep", Content: strings.Repeat("second closed result ", 900)})
+	if err := a.compact(context.Background(), CompactionTriggerPressure, "", true); err != nil {
+		t.Fatalf("second in-turn compact: %v", err)
+	}
+	if a.sess.compactionState.CompactionCount != 2 {
+		t.Fatalf("compaction count = %d, want two passes in one active turn", a.sess.compactionState.CompactionCount)
+	}
+	if a.sess.compactionState.Projection.CoveredCount <= firstCovered {
+		t.Fatalf("covered prefix did not advance: %d -> %d", firstCovered, a.sess.compactionState.Projection.CoveredCount)
+	}
+}
+
 type recordingProvider struct {
 	reply string
 	got   []provider.Request

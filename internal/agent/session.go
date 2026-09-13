@@ -19,6 +19,7 @@ type Session struct {
 	mu             sync.RWMutex
 	Messages       []provider.Message
 	version        uint64
+	durationCache  sessionDurationCache
 	rewriteVersion int // bumped each time the log is rewritten (compact/fold)
 	// persistedRewriteVersion is the highest rewriteVersion whose transcript
 	// has fully reached disk. It lives on the Session — not on the controller

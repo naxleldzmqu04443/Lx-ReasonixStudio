@@ -16,6 +16,7 @@ import (
 	"reasonix/internal/plugin"
 	"reasonix/internal/provider"
 	"reasonix/internal/skill"
+	"reasonix/internal/tool"
 )
 
 // This file defines the driving port: the typed, segregated interface surface
@@ -67,6 +68,7 @@ type TurnControl interface {
 	RuntimeStatus() RuntimeStatus
 	Turn() int
 	History() []provider.Message
+	SessionWorkDurationMs() int64
 	ToolResult(toolID string) *ToolResultData
 }
 
@@ -266,6 +268,14 @@ type Settings interface {
 	SetDisplayRecorder(fn func(content, display string))
 }
 
+// Schedules owns durable reminders scoped to the active conversation.
+type Schedules interface {
+	CreateSchedule(tool.ScheduleCreateRequest) (tool.ScheduleEntry, error)
+	ScheduleSnapshot() tool.ScheduleSnapshot
+	DeleteSchedule(id string) error
+	DeleteAllSchedules() error
+}
+
 // SessionAPI is the full driving port — the composition of every sub-port, for
 // a frontend that drives all of it: the TUI does, and the HTTP server all but
 // one. Leaner frontends name GatewayAPI or EditorAPI instead.
@@ -282,6 +292,7 @@ type SessionAPI interface {
 	Input
 	Settings
 	Inbox
+	Schedules
 }
 
 // GatewayAPI is what a chat gateway drives: messages in, queued, run as turns,

@@ -591,6 +591,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	if !cfg.DesktopShowImageEnabled() {
 		reg.RemovePrefix("show_image")
 	}
+	applyBuiltinTimerSetting(reg, cfg.DesktopBuiltinTimerEnabled())
 	// Use the caller-supplied shared host when set, so controllers for the same
 	// workspace root reuse running MCP processes (e.g. one CodeGraph daemon
 	// instead of one per tab). Otherwise construct a private host per controller.
@@ -1125,6 +1126,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		Cleanup:               func() { cleanup() },
 		Balance:               opts.BalanceStore.Cache(balanceClient, entry.BalanceURL, entry.APIKey()),
 		Jobs:                  session.jobs,
+		BuiltinTimerEnabled:   cfg.DesktopBuiltinTimerEnabled(),
 		TaskStore:             opts.TaskStore,
 		WorkspaceLease:        session.lease,
 		Registry:              reg,

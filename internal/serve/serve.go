@@ -511,6 +511,7 @@ func (s *Server) routes() http.Handler {
 	s.registerThemeRoutes(mux)
 	s.registerAppearanceRoutes(mux)
 	s.registerCompactionRatioRoutes(mux)
+	s.registerScheduleRoutes(mux)
 	s.registerSurfaceRoutes(mux)
 	s.registerInboxRoutes(mux)
 	s.registerProviderRoutes(mux)
@@ -880,14 +881,19 @@ func (s *Server) context(w http.ResponseWriter, r *http.Request) {
 	used, window := s.ctl().ContextSnapshot()
 	b := s.ctl().ContextBreakdown()
 	writeJSONCached(w, r, struct {
-		Used   int `json:"used"`
-		Window int `json:"window"`
-		System int `json:"system"`
-		Tools  int `json:"tools"`
-		User   int `json:"user"`
-		Reply  int `json:"reply"`
-		Output int `json:"output"`
-	}{used, window, b.System, b.Tools, b.User, b.Reply, b.Output})
+		Used            int `json:"used"`
+		Window          int `json:"window"`
+		System          int `json:"system"`
+		Tools           int `json:"tools"`
+		User            int `json:"user"`
+		Reply           int `json:"reply"`
+		Output          int `json:"output"`
+		CompactAt       int `json:"compactAt"`
+		CompactionCount int `json:"compactionCount"`
+	}{
+		Used: used, Window: window, System: b.System, Tools: b.Tools, User: b.User,
+		Reply: b.Reply, Output: b.Output, CompactAt: b.CompactAt, CompactionCount: b.CompactionCount,
+	})
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

@@ -84,6 +84,9 @@ func (c *Controller) admitGuardedTurn(body func(ctx context.Context) error, park
 	c.running = true
 	c.canceling = false
 	c.mu.Unlock()
+	if c.schedule != nil {
+		c.schedule.setForegroundActive(true)
+	}
 	if onStart != nil {
 		onStart()
 	}

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { money } from "../i18n/format";
 import { reason } from "../i18n/kernel";
 import { t } from "../i18n";
@@ -19,6 +19,7 @@ import { arrowTabs } from "./tablist";
 import { useMarker } from "./marker";
 import { tokensPerSecond } from "../port/tokens";
 import { ImagePreviewProvider } from "./ImagePreview";
+import { clampComposerHeight, composerMaxHeight } from "./composer_size";
 
 // PaneReport is what the window's own chrome needs from whichever pane has
 // focus: everything else about a session stays inside the pane that owns it.
@@ -82,7 +83,12 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
   const [ctx, setCtx] = useState<ContextBreakdown | null>(null);
   const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
   const [slots, setSlots] = useState<Record<string, string>>({});
+  const [composerHeight, setComposerHeight] = useState<number | null>(null);
+  const composerResized = composerHeight !== null;
   const flow = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLDivElement>(null);
+  const composerNaturalHeight = useRef(0);
+  const stopComposerResize = useRef<(() => void) | null>(null);
   const tabs = useRef<HTMLDivElement>(null);
   const tabMark = useMarker(tabs, '.tab[aria-selected="true"]', "x", [tab]);
   const startedAt = useRef(0);
@@ -91,6 +97,53 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
   // between ticks does not restart the interval.
   const win = useRef(s.outWindow);
   win.current = s.outWindow;
+
+  useLayoutEffect(() => {
+    const el = composer.current;
+    if (el && composerHeight === null) composerNaturalHeight.current = el.getBoundingClientRect().height;
+  }, [composerHeight]);
+
+  useEffect(() => () => stopComposerResize.current?.(), []);
+
+  useEffect(() => {
+    if (composerHeight === null) return;
+    const fit = () => setComposerHeight((height) =>
+      height === null ? null : clampComposerHeight(height, composerNaturalHeight.current, innerHeight));
+    addEventListener("resize", fit);
+    return () => removeEventListener("resize", fit);
+  }, [composerResized]);
+
+  const beginComposerResize = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !composer.current) return;
+    event.preventDefault();
+    stopComposerResize.current?.();
+    const startY = event.clientY;
+    const startHeight = composer.current.getBoundingClientRect().height;
+    // Capture the current natural size at the first drag. This also picks up a
+    // font-size change made after the pane mounted, while later drags retain the
+    // original lower bound instead of treating the enlarged box as its minimum.
+    if (composerHeight === null) composerNaturalHeight.current = startHeight;
+    document.documentElement.dataset.composerResize = "";
+
+    const move = (next: PointerEvent) => {
+      setComposerHeight(clampComposerHeight(
+        startHeight + startY - next.clientY,
+        composerNaturalHeight.current,
+        innerHeight,
+      ));
+    };
+    const stop = () => {
+      removeEventListener("pointermove", move);
+      removeEventListener("pointerup", stop);
+      removeEventListener("pointercancel", stop);
+      delete document.documentElement.dataset.composerResize;
+      stopComposerResize.current = null;
+    };
+    stopComposerResize.current = stop;
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", stop);
+    addEventListener("pointercancel", stop);
+  }, [composerHeight]);
 
   const reloadMcp = useCallback(() => {
     void port.mcp().then((c) => setMcp(c.servers)).catch(() => setMcp([]));
@@ -248,7 +301,10 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
   // A fold replaces the history wholesale after its own usage has already been
   // counted, so round trips alone would leave the gauge showing the window from
   // before the compaction — the one moment it moves most.
-  const folds = s.items.reduce((n, i) => n + (i.t === "compaction" && i.done ? 1 : 0), 0);
+	const folds = s.items.reduce(
+		(n, i) => n + (i.t === "compaction" && i.done && (i.c.status === "succeeded" || (!i.c.status && !!i.c.summary)) ? 1 : 0),
+		0,
+	);
   const roundTrips = s.metrics.hit + s.metrics.miss;
   useEffect(() => {
     port.context().then(setCtx).catch(() => setCtx(null));
@@ -262,22 +318,33 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
     onSessionChanged();
   }, [status?.sessionPath, s.running, onSessionChanged]);
 
-  // /status is the only source for background jobs and for settings the run does
-  // not echo, so a live turn has to re-read it rather than infer from events.
+  // /status is the source for background jobs, timers, and settings the run
+  // does not echo. A timer keeps the session active after the model turn ends,
+  // so it polls at one-second resolution without keeping the token-rate meter
+  // alive; a foreground turn retains the faster quarter-second cadence.
   useEffect(() => {
-    if (!s.running) {
+    const timerActive = status?.timerActive === true;
+    if (!s.running && !timerActive) {
+      if (startedAt.current) refreshStatus();
       startedAt.current = 0;
       setTps(0);
       return;
     }
-    if (!startedAt.current) startedAt.current = Date.now();
-    const t = setInterval(() => {
-      setElapsed((Date.now() - startedAt.current) / 1000);
-      setTps(tokensPerSecond(win.current, Date.now()));
+    if (s.running && !startedAt.current) startedAt.current = Date.now();
+    if (!s.running) {
+      startedAt.current = 0;
+      setTps(0);
+    }
+    const poll = () => {
+      if (s.running) {
+        setElapsed((Date.now() - startedAt.current) / 1000);
+        setTps(tokensPerSecond(win.current, Date.now()));
+      }
       refreshStatus();
-    }, 250);
-    return () => clearInterval(t);
-  }, [s.running, refreshStatus]);
+    };
+    const clock = setInterval(poll, s.running ? 250 : 1000);
+    return () => clearInterval(clock);
+  }, [s.running, status?.timerActive, refreshStatus]);
 
   useEffect(() => {
     void port.surfaceSlots().then(setSlots).catch(() => setSlots({}));
@@ -385,20 +452,22 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
   // A turn blocked on you is not a turn in motion: the glow says "it is moving"
   // and has to go out, and the action slot goes back to send so you can talk.
   const blocked = s.doing === "等你批准" || s.doing === "等你决定";
+  const timerActive = status?.timerActive === true;
   const run = blocked ? "halt" : s.running ? "running" : s.items.length ? (s.doing === "已完成" ? "done" : "halt") : "idle";
   const cost = money(s.metrics.cost, s.metrics.currency);
 
   // The chrome reads the focused pane. Reporting from an effect keeps it out of
   // render, where it would set state on the parent mid-paint.
   useEffect(() => {
-    onReport(rt.id, { status, title, steer: counts.steer, run, live: s.running || blocked, cost });
-  }, [rt.id, onReport, status, title, counts.steer, run, s.running, blocked, cost]);
+    onReport(rt.id, { status, title, steer: counts.steer, run, live: s.running || blocked || timerActive, cost });
+  }, [rt.id, onReport, status, title, counts.steer, run, s.running, blocked, timerActive, cost]);
 
   return (
     <ImagePreviewProvider port={port} active={visible} imageInputEnabled={imageInputEnabled} imageIndexFloor={imageIndexFloor}>
     <section
       className="pane"
       data-run={run}
+      data-timer-active={timerActive ? "" : undefined}
       data-off={visible ? undefined : ""}
       aria-hidden={visible ? undefined : true}
       data-active={active ? "" : undefined}
@@ -418,6 +487,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
 
       <Transcript
         items={s.items}
+        running={s.running}
         revision={s.revision}
         takeovers={s.takeovers}
         waiting={s.waiting}
@@ -449,7 +519,22 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
         {tab === "traj" && <Trajectory rows={traj.rows} onSave={(n, c) => port.saveText(n, c)} />}
       </div>
 
-      <div className="compose">
+      <div
+        className="compose"
+        ref={composer}
+        data-resized={composerResized ? "" : undefined}
+        style={composerHeight === null ? undefined : { height: `${composerHeight}px` }}
+      >
+        <div
+          className="compose-resize"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label={t("调整输入框高度")}
+          aria-valuemin={Math.round(composerNaturalHeight.current)}
+          aria-valuemax={composerMaxHeight(innerHeight)}
+          aria-valuenow={Math.round(composerHeight ?? composerNaturalHeight.current)}
+          onPointerDown={beginComposerResize}
+        />
         <button className="jump" hidden={pinned || tab !== "flow"} onClick={toLatest}>
           {t("↓ 回到最新")}
         </button>
@@ -477,6 +562,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
           port={port}
           status={status}
           running={s.running && !blocked}
+          resized={composerResized}
           imageInputEnabled={imageInputEnabled}
           onDraft={reportDraft}
           onSubmit={submit}
@@ -506,6 +592,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
         sideHost &&
         createPortal(
           <Metrics
+            port={port}
             metrics={s.metrics}
             plan={s.plan}
             items={s.items}
@@ -516,6 +603,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
             done={!s.running}
             tree={tree}
             ctx={ctx}
+            runDurationMs={status?.runDurationMs ?? 0}
             yolo={status?.toolApprovalMode === "yolo"}
             onSettings={onSettings}
             panels={s.panels}

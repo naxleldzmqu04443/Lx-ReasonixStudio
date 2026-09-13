@@ -560,6 +560,9 @@ func (a *Agent) SetAsker(as Asker) { a.svc.asker = as }
 // memory change in the current session. The controller wires itself in.
 func (a *Agent) SetMemoryQueue(q memory.Queue) { a.svc.memQueue = q }
 
+// SetScheduleRuntime binds the root conversation's durable reminder manager.
+func (a *Agent) SetScheduleRuntime(runtime tool.ScheduleRuntime) { a.svc.schedule = runtime }
+
 // SetPreEditHook installs the pre-edit snapshot hook (see onPreEdit). The
 // controller wires it to its per-session checkpoint store; nil disables capture.
 // Prefer SetMutationObserver for v2 capture (before+after fingerprints).

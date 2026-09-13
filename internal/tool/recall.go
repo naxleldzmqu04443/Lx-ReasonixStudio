@@ -6,6 +6,16 @@ import "context"
 // addresses a compaction digest's folded-work index carries.
 type RecallRequest struct {
 	Positions []int
+	Query     string
+	Limit     int
+}
+
+// RecallHit is one exact canonical address found in folded history.
+type RecallHit struct {
+	Position int
+	Kind     string
+	Tool     string
+	Snippet  string
 }
 
 // RecallResult is one recall's content plus what it cost. Text is what the
@@ -14,6 +24,8 @@ type RecallResult struct {
 	Text       string
 	Recalled   []int
 	Missing    []int
+	Hits       []RecallHit
+	Searched   int
 	Tokens     int
 	BudgetLeft int
 }

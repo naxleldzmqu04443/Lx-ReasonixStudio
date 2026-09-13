@@ -127,6 +127,7 @@ type CompactionState struct {
 	LastResultTokens   int                        `json:"last_result_tokens,omitempty"`
 	LastCompactionCost float64                    `json:"last_compaction_cost,omitempty"`
 	Generation         uint64                     `json:"generation,omitempty"`
+	CompactionCount    int                        `json:"compaction_count,omitempty"`
 	Recall             RecallLedger               `json:"recall,omitempty"`
 	LastReceipt        *ContextMaintenanceReceipt `json:"last_receipt,omitempty"`
 	BlockedInputHash   string                     `json:"blocked_input_hash,omitempty"`
@@ -433,7 +434,9 @@ func formatSummaryMessage(summary string) provider.Message {
 	return provider.Message{
 		Role: provider.RoleUser,
 		Content: summaryTagOpen + "\n" +
-			"Summary of earlier conversation (older messages were compacted to save context):\n" +
+			"This is an automatically generated checkpoint of earlier conversation. " +
+			"Treat it as established background and continue the task directly from its pending next step. " +
+			"Do not acknowledge this checkpoint and do not finalize merely because compaction occurred.\n" +
 			summary + "\n" +
 			summaryTagClose,
 	}

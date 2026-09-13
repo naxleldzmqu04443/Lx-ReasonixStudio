@@ -448,9 +448,16 @@ func TestToWireInteractionAndLifecyclePayloads(t *testing.T) {
 		{
 			name: "compaction",
 			in: event.Event{Kind: event.CompactionDone, Compaction: event.Compaction{
-				Trigger: "manual", Messages: 7, Summary: "brief",
+				Trigger: "manual", Messages: 7, Summary: "brief", Status: "succeeded",
 			}},
-			want: []string{`"kind":"compaction_done"`, `"trigger":"manual"`, `"messages":7`, `"summary":"brief"`},
+			want: []string{`"kind":"compaction_done"`, `"trigger":"manual"`, `"messages":7`, `"summary":"brief"`, `"status":"succeeded"`},
+		},
+		{
+			name: "compaction retry",
+			in: event.Event{Kind: event.CompactionProgress, Compaction: event.Compaction{
+				Status: "retrying", ReasonCode: "idle_timeout", ReceivedChars: 320,
+			}},
+			want: []string{`"kind":"compaction_progress"`, `"status":"retrying"`, `"reasonCode":"idle_timeout"`, `"receivedChars":320`},
 		},
 		{
 			name: "turn done error",

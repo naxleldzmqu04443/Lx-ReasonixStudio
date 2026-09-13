@@ -43,11 +43,19 @@ func (m *chatTUI) handleCompaction(e event.Event) {
 		m.compactionTail = ""
 		m.commitLine(dim("  ⋯ " + i18n.M.CompactionWorking))
 	case event.CompactionProgress:
-		m.streamCompaction(e.Text)
+		if e.Compaction.Status == "retrying" {
+			m.setTranscriptBlock(m.compactionLineIdx, dim("  ⋯ summary timed out; retrying once…"), transcriptSource{kind: transcriptSourceFixed})
+		} else {
+			m.streamCompaction(e.Text)
+		}
 	case event.CompactionDone:
 		m.compactionLineIdx = -1
-		// An aborted pass carries no summary; the accompanying Notice (auto) or
-		// compactDoneMsg error (manual) explains why, so don't draw an empty card.
+		if e.Compaction.Status == "failed" || e.Compaction.Status == "stopped" || e.Compaction.Status == "cancelled" {
+			m.finalizeStreamed()
+			m.commitLine(accent("◆ compaction did not take effect"))
+			m.commitLine(dim("  │ " + e.Compaction.Reason))
+			return
+		}
 		if e.Compaction.Summary == "" {
 			return
 		}

@@ -302,10 +302,15 @@ export interface ExtensionSurface {
 }
 
 export interface Compaction {
-  trigger?: string;
-  messages?: number;
-  summary?: string;
-  // What the fold cost, and what the digest kept of it. coverageRequired counts
+	trigger?: string;
+	messages?: number;
+	summary?: string;
+	status?: "retrying" | "succeeded" | "failed" | "stopped" | "cancelled";
+	reasonCode?: string;
+	reason?: string;
+	receivedChars?: number;
+	consecutiveFailures?: number;
+	// What the fold cost, and what the digest kept of it. coverageRequired counts
   // the changes and failures the folded work produced; coverageMissing is how
   // many the digest did not carry.
   sourceTokens?: number;

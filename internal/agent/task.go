@@ -124,6 +124,7 @@ func AlwaysHiddenSubagentTools() []string {
 func SubagentMetaTools() []string {
 	out := append([]string(nil), subagentRecursiveTools...)
 	out = append(out, "read_skill")
+	out = append(out, "schedule_create", "schedule_list", "schedule_delete")
 	out = append(out, subagentAlwaysHiddenTools...)
 	return out
 }

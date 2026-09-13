@@ -471,6 +471,12 @@ func (c *Config) DesktopShowImageEnabled() bool {
 	return c == nil || c.Desktop.ShowImageEnabled == nil || *c.Desktop.ShowImageEnabled
 }
 
+// DesktopBuiltinTimerEnabled defaults on so existing installations gain the
+// built-in reminder tool without a migration write.
+func (c *Config) DesktopBuiltinTimerEnabled() bool {
+	return c == nil || c.Desktop.BuiltinTimerEnabled == nil || *c.Desktop.BuiltinTimerEnabled
+}
+
 // DesktopConversationWidth returns the normalized desktop conversation width.
 // Unknown and missing values fall back to standard for backward compatibility.
 func (c *Config) DesktopConversationWidth() string {
@@ -1315,14 +1321,14 @@ type AgentConfig struct {
 	Keep       []string `toml:"keep"`
 	RecentKeep int      `toml:"recent_keep"`
 	// UserTurnKeepTokens bounds the user's own turns carried verbatim through
-	// one fold. 0 selects 5% of the context window (floor 1024). Turns past the
+	// one fold. 0 selects 5% of the compaction trigger. Turns past the
 	// budget survive only through the digest, unless marked [[keep]].
 	UserTurnKeepTokens int `toml:"user_turn_keep_tokens"`
 	// FirstTurnPinTokens bounds pinning the first user turn verbatim into the
 	// fixed prefix, where it is paid for on every request. 0 selects 1500.
 	FirstTurnPinTokens int `toml:"first_turn_pin_tokens"`
-	// CheckpointCeilingRatio is how small an automatic fold's result must be,
-	// as a fraction of the window, before it is accepted. 0 selects 0.50.
+	// CheckpointCeilingRatio is accepted for old config files but ignored. The
+	// post-fold construction target is always 40% of the compaction trigger.
 	CheckpointCeilingRatio float64 `toml:"checkpoint_ceiling_ratio"`
 	// ColdResumePrune elides stale tool results when a session reopens past the
 	// provider cache window. nil = default enabled.

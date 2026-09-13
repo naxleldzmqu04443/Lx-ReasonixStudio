@@ -160,6 +160,12 @@ function record(ev: WireEvent): Made | null {
       return { kind: "outcome_progress", payload: [{ t: "compaction started" }] };
 
     case "compaction_done":
+      if (ev.compaction?.status && ev.compaction.status !== "succeeded") {
+        return {
+          kind: "outcome_progress",
+          payload: [{ t: `compaction ${ev.compaction.status} · ` }, { b: ev.compaction.reasonCode ?? "unknown" }],
+        };
+      }
       return {
         kind: "outcome_progress",
         payload: [{ t: "compaction done · " }, { n: String(ev.compaction?.messages ?? 0) }, { t: " 条" }],

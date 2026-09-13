@@ -78,6 +78,7 @@ export function Context({ ctx }: { ctx: ContextBreakdown | null }) {
     );
   }
   const pct = Math.min((used / ctx.window) * 100, 100);
+  const compactPct = Math.min((ctx.compactAt / ctx.window) * 100, 100);
   const parts = PARTS.map(([k, label, why]) => ({ k, label, why, n: ctx[k] || 0 })).filter((p) => p.n > 0);
   const sum = parts.reduce((a, p) => a + p.n, 0) || 1;
 
@@ -105,6 +106,14 @@ export function Context({ ctx }: { ctx: ContextBreakdown | null }) {
         {parts.map((p) => (
           <i key={p.k} data-p={p.k} style={{ width: `${(p.n / sum) * pct}%` }} />
         ))}
+        {ctx.compactAt > 0 && (
+          <b
+            className="ctx-trigger"
+            style={{ left: `${compactPct}%` }}
+            title={`${t("压缩阈值")} ${tokens(ctx.compactAt)} (${percent(compactPct / 100)})`}
+            aria-label={`${t("压缩阈值")} ${tokens(ctx.compactAt)}`}
+          />
+        )}
       </div>
       {open && (
         <div className="ctxpop" role="tooltip" ref={place(bar)}>

@@ -256,19 +256,18 @@ canonical transcript and installs a short **provider-visible checkpoint** only
 when the sole automatic threshold is crossed.
 
 - Each provider declares `context_window` (tokens). The only automatic trigger is
-  `agent.compact_ratio` (default **0.85**; presets 0.70 / 0.80 / 0.85; range
-  0.65–0.85).
+  `agent.compact_ratio` (default **0.85**; desktop range 0.10–0.90).
   `triggerTokens = floor(context_window × compact_ratio)`.
 - **Below the trigger** history is never rewritten: no summary, no prune/snip
   projection, no sidecar write, no projection-version bump, no maintenance event.
   Any rewrite would invalidate the prompt cache from that point on.
-- **At the trigger** Reasonix runs **one** summary transaction:
+- **At the trigger**, maintenance runs before each model sampling request; one
+  long tool loop can compact again after another complete call/result group:
   `stable prefix + one structured digest + recent verbatim tail`.
-  Acceptance (normal path): candidate ≤ 50% of the window, strictly smaller than
-  the source, and below `triggerTokens`. Candidates are **not** padded toward 50%.
-  Typical landings are about 10%–30% of the window.
-  Internal construction budgets (not user settings):
-  `recentTailBudget = clamp(window×10%, 32K, 96K)`, summary output max **16K**.
+  A candidate must be strictly smaller than its source and below `triggerTokens`.
+  The post-fold target is 40% of `triggerTokens`, but complete protected units
+  may exceed it. Construction budgets are based on `triggerTokens`: 10% recent
+  verbatim tail, 5% older verbatim user text, and 10% recall per generation.
 - Users inspect or change the threshold with
   `reasonix config compact-ratio [--local] [VALUE]`. Project config overrides the
   user-global value used by desktop and new CLI sessions. UI always shows the
@@ -280,18 +279,25 @@ when the sole automatic threshold is crossed.
   Negative omits optional wire limits when the protocol allows. Clipped only at
   send time against remaining window and **never** changes `triggerTokens` or
   maintenance timing. Billing follows actual completion tokens, not the ceiling.
-- Giant tool results are bounded **once**, on first entry to the model:
-  `Content` is the stable ≤32KB visible form; `RawContent` holds the full original
-  only when they differ. Maintenance never rewrites old tool bodies.
+- Giant tool results are still bounded/spilled on first entry to the model.
+  At pressure, a visible tool body above 8192 bytes may additionally be replaced
+  in the reversible projection by its first 4096 and last 1024 bytes. Canonical
+  content remains exact; if pruning restores headroom, summarization is skipped.
   `ModelMessages` strips `RawContent` so provider serialization and cache hashes
   never include it.
-- Automatic maintenance is planned once in `ContextManager.Prepare` from the
+- Automatic maintenance is planned before every sampling request in `ContextManager.Prepare` from the
   current projection plus the append-only canonical tail. The canonical
   transcript is never rewritten. Subsequent thresholds merge
-  **prior digest + new history** into a single digest (no multi-span merge, no
-  application-layer retry). Failure records a generation-scoped
-  `blocked`/`failed` receipt; the same generation does not pay for another
-  automatic summary. Manual `compress` can retry.
+  **prior digest + new history** into a single digest, advancing only over closed
+  tool call/result groups. Identical failed input is not retried; newly closed
+  work may try again. The checkpoint tells the model to resume the pending next
+  step directly and never finalize merely because compaction occurred.
+- Summary streaming has separate 90-second first-byte, 45-second idle, and
+  15-minute total limit. Each received chunk renews only the idle timer. A
+  timeout gets one in-round retry; only a failed round advances the consecutive
+  failure streak. A committed checkpoint or sufficient deterministic prune
+  resets it. Three failed rounds stop the current turn and reset the active
+  streak, so the next user message starts normally.
 - Old multi-threshold keys (`soft_compact_ratio`, `tool_result_snip_ratio`,
   `compact_force_ratio`, `cold_resume_prune`, `context_editing`) are removed on
   ordinary start and ignored at runtime. Native provider tool clearing is not
@@ -299,9 +305,9 @@ when the sole automatic threshold is crossed.
 - Keep policy (`keep` / `recent_keep`) and the active tool turn remain protected
   content. Restart restores an existing checkpoint without re-summarizing or
   replaying timeline cards.
-- Full history remains in the session transcript. The read-only `history` tool
-  provides BM25 retrieval over sessions; new summary checkpoints do not create
-  prune archives.
+- Full history remains in the session transcript. `recall` reads positions or
+  BM25-searches exact folded content in the current session; `history` provides
+  BM25 retrieval across sessions. New checkpoints do not create prune archives.
 - The read-only `history` tool gives the agent on-demand BM25 retrieval over
   saved session JSONL files. `scope="project"` searches the current controller's
   session directory; `scope="global"` also searches the user-global session

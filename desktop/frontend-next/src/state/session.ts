@@ -446,12 +446,20 @@ function apply(s: SessionState, ev: SessionEvent): SessionState {
     // own summary so the finished event simply replaces it — a fold that dies
     // mid-write leaves what it had written rather than an empty placeholder.
     case "compaction_progress": {
-      if (!ev.text) return s;
+      if (!ev.text && !ev.compaction) return s;
       const items = s.items.slice();
       for (let i = items.length - 1; i >= 0; i--) {
         const it = items[i];
         if (it.t === "compaction" && !it.done) {
-          items[i] = { ...it, c: { ...it.c, summary: (it.c.summary ?? "") + ev.text } };
+          const retrying = ev.compaction?.status === "retrying";
+          items[i] = {
+            ...it,
+            c: {
+              ...it.c,
+              ...ev.compaction,
+              summary: retrying ? "" : (it.c.summary ?? "") + (ev.text ?? ""),
+            },
+          };
           break;
         }
       }
@@ -460,11 +468,17 @@ function apply(s: SessionState, ev: SessionEvent): SessionState {
 
     case "compaction_done": {
       const items = s.items.slice();
+      let found = false;
       for (let i = items.length - 1; i >= 0; i--) {
-        if (items[i].t === "compaction") {
-          items[i] = { t: "compaction", id: items[i].id, c: ev.compaction ?? {}, done: true };
+        const it = items[i];
+        if (it.t === "compaction" && !it.done) {
+          items[i] = { t: "compaction", id: it.id, c: { ...it.c, ...(ev.compaction ?? {}) }, done: true };
+          found = true;
           break;
         }
+      }
+      if (!found && ev.compaction?.status && ev.compaction.status !== "succeeded") {
+        items.push({ t: "compaction", id: nextId(), c: ev.compaction, done: true });
       }
       return { ...s, items };
     }

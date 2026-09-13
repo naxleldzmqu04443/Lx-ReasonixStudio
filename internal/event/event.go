@@ -66,10 +66,8 @@ const (
 	// payload: Trigger). A frontend shows a "compacting…" placeholder while the
 	// summarizer runs; CompactionDone replaces it. Mirrors ToolDispatch/ToolResult.
 	CompactionStarted
-	// CompactionDone reports a finished compaction pass (Compaction payload:
-	// Trigger/Messages/Summary). An aborted pass emits this with an empty
-	// Summary so the placeholder still resolves. Replaces the older plain Notice
-	// so a sink can render a distinct, expandable card.
+	// CompactionDone reports a committed summary or a typed failed/stopped state.
+	// It resolves the placeholder without making an aborted pass look successful.
 	CompactionDone
 	// ToolProgress streams a chunk of a still-running tool's combined output
 	// (Tool: ID + Output = the new chunk). Emitted between ToolDispatch and
@@ -396,15 +394,17 @@ type Ask struct {
 }
 
 // Compaction carries a context-compaction pass for the CompactionStarted /
-// CompactionDone events. On CompactionStarted, Trigger plus the scale about to
-// be folded (Messages, SourceTokens): the fold's own model call takes long
-// enough that a card with no numbers reads as a hang. On CompactionDone,
-// Summary and the rest are filled in (an aborted pass leaves Summary empty). Trigger is "auto" (the prompt reached the window threshold) or
-// "manual" (the user ran /compact).
+// CompactionDone events. Started carries the fold's scale; progress may carry
+// a retry state; Done carries either a committed summary or a typed failure.
 type Compaction struct {
-	Trigger  string // "auto" | "manual"
-	Messages int    // Done: how many messages were folded into the summary
-	Summary  string // Done: the briefing the agent keeps relying on
+	Trigger             string // "auto" | "manual"
+	Messages            int    // Done: how many messages were folded into the summary
+	Summary             string // Done: the briefing the agent keeps relying on
+	Status              string // "retrying" | "succeeded" | "failed" | "stopped"
+	ReasonCode          string
+	Reason              string
+	ReceivedChars       int
+	ConsecutiveFailures int
 	// Done: what the fold cost, and what the digest kept of it. A lossy fold is
 	// otherwise indistinguishable from a clean one without reading the digest.
 	SourceTokens     int

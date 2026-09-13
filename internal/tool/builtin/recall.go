@@ -18,7 +18,7 @@ type recallContext struct{}
 func (recallContext) Name() string { return "recall" }
 
 func (recallContext) Description() string {
-	return "Bring a folded part of this conversation back, addressed by the #n positions listed under \"Folded work index\" in a compaction summary. Re-run a read or a search instead when the file or the code is what you want — a current copy beats a folded one. Recall is for what you cannot re-derive: what the user said in their own words, and the output of work you should not repeat. Each compaction grants a fresh budget; a request past it is refused whole, not truncated."
+	return "Bring folded conversation back: read #n positions from the folded-work index, or search the whole folded region by query. Prefer re-reading a file over recalling it. One budget per compaction covers both operations."
 }
 
 func (recallContext) Schema() json.RawMessage {
@@ -26,9 +26,10 @@ func (recallContext) Schema() json.RawMessage {
 "type":"object",
 "additionalProperties":false,
 "properties":{
-  "positions":{"type":"array","minItems":1,"maxItems":8,"items":{"type":"integer","minimum":0},"description":"The #n addresses from a folded-work index line, without the '#'."}
-},
-"required":["positions"]
+  "positions":{"type":"array","minItems":1,"maxItems":8,"items":{"type":"integer","minimum":0},"description":"Read these #n addresses, without the '#'."},
+  "query":{"type":"string","description":"Search folded user, assistant, tool input, and tool output text."},
+  "limit":{"type":"integer","minimum":1,"maximum":20,"description":"Search hits (default 8)."}
+}
 }`)
 }
 
@@ -40,13 +41,19 @@ func (recallContext) PlanModeSafe() bool { return true }
 
 func (recallContext) Execute(ctx context.Context, args json.RawMessage) (string, error) {
 	var request struct {
-		Positions []int `json:"positions"`
+		Positions []int  `json:"positions"`
+		Query     string `json:"query"`
+		Limit     int    `json:"limit"`
 	}
 	if err := json.Unmarshal(args, &request); err != nil {
 		return "", fmt.Errorf("invalid recall args: %w", err)
 	}
-	if len(request.Positions) == 0 {
-		return "", fmt.Errorf("recall: positions must name at least one #n address")
+	query := strings.TrimSpace(request.Query)
+	if query != "" && len(request.Positions) > 0 {
+		return "", fmt.Errorf("recall: give positions to read or a query to search, not both")
+	}
+	if query == "" && len(request.Positions) == 0 {
+		return "", fmt.Errorf("recall: give positions to read, or a query to search")
 	}
 	if len(request.Positions) > maxRecallPositions {
 		return "", fmt.Errorf("recall: at most %d positions per call", maxRecallPositions)
@@ -55,11 +62,26 @@ func (recallContext) Execute(ctx context.Context, args json.RawMessage) (string,
 	if !ok {
 		return "", fmt.Errorf("recall is unavailable outside an active agent session")
 	}
-	result, err := recaller.RecallContext(ctx, tool.RecallRequest{Positions: request.Positions})
+	result, err := recaller.RecallContext(ctx, tool.RecallRequest{Positions: request.Positions, Query: query, Limit: request.Limit})
 	if err != nil {
 		return "", err
 	}
+	if query != "" {
+		return renderRecallSearch(result), nil
+	}
 	return renderRecall(result), nil
+}
+
+func renderRecallSearch(res tool.RecallResult) string {
+	var b strings.Builder
+	b.WriteString(res.Text)
+	fmt.Fprintf(&b, "\n\n[searched %d folded messages; %d tokens; %d left before the next compaction",
+		res.Searched, res.Tokens, res.BudgetLeft)
+	if len(res.Hits) > 0 {
+		b.WriteString("; read exact matches with positions")
+	}
+	b.WriteString("]")
+	return b.String()
 }
 
 // renderRecall puts the accounting last: the content is what the model is here

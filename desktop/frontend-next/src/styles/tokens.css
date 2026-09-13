@@ -85,10 +85,44 @@
     --t-line: .14s; --t-card: .22s; --t-panel: .34s;
     --r-xs: 3px; --r-sm: 5px; --r-md: 8px; --r-pill: 999px;
 
+    /* 统一的界面字号阶梯。这里已经包含本次整体 +2px，组件只引用层级，不再
+       各自保存一份数字；以后调整密度时只需要改这一处。半档用于原设计里的
+       0.5px 光学差异，不能四舍五入，否则密集列表会失去层次。 */
+    --font-micro: 10px;
+    --font-tiny: 11px;
+    --font-tiny-plus: 11.5px;
+    --font-caption: 12px;
+    --font-caption-plus: 12.5px;
+    --font-small: 13px;
+    --font-small-plus: 13.5px;
+    --font-compact: 14px;
+    --font-compact-plus: 14.5px;
+    --font-base: 15px;
+    --font-reading: 15.5px;
+    --font-large: 16px;
+    --font-large-plus: 16.5px;
+    --font-title: 17px;
+    --font-heading: 18px;
+    --font-display-sm: 22px;
+    --font-display-md: 23px;
+    --font-display-lg: 24px;
+    --font-display-xl: 25px;
+    --font-display-2xl: 27px;
+    --font-display-3xl: 32px;
+    --font-display-4xl: 34px;
+    --font-display-5xl: 40px;
+    --font-display-6xl: 46px;
+
+    /* 少量 Unicode 字符承担图标职责，它们的尺寸属于图形网格而不是排版字号。 */
+    --glyph-chevron: 8px;
+    --glyph-symbol: 9px;
+    --glyph-close: 20px;
+    --glyph-empty: 30px;
+
     /* 对话正文的字号。单独立一个令牌，是因为「看不清」要调的是这一处，而
        不是整套界面 —— 整体缩放走 zoom，两件事各调各的。这里只是首帧兜底，
        实际默认在 look.ts 的 readDefault()。 */
-    --read: 13.5px;
+    --read: var(--font-reading);
 
     /* 正文仍封在 68ch，那是设计稿的排版决定。但外面这一列不该再收一次：900px 的
        上限在宽窗口下把整条流吊在中间，只有终端块看着铺满、其它都在很早换行，读

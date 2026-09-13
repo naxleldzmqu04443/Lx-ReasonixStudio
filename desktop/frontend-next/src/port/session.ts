@@ -97,6 +97,11 @@ export interface SessionStatus {
   window: number;
   cacheHit: number;
   cacheMiss: number;
+  // Cumulative wall-clock work for this session. It keeps advancing while the
+  // active turn waits for approval and pauses at TurnDone.
+  runDurationMs?: number;
+  scheduleCount?: number;
+  timerActive?: boolean;
   balance?: { display: string; available: boolean };
   sessionCostQuote?: import("./wire").CostQuote;
   jobs?: JobEntry[];

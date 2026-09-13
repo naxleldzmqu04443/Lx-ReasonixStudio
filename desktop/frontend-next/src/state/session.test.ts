@@ -24,6 +24,8 @@ const run = (evs: SessionEvent[]): SessionState => evs.reduce(reduce, initialSta
 const tools = (s: SessionState) => s.items.filter((i): i is Extract<Item, { t: "tool" }> => i.t === "tool");
 const notices = (s: SessionState) =>
   s.items.filter((i) => i.t === "notice").map((i) => (i as Extract<Item, { t: "notice" }>).text);
+const compactions = (s: SessionState) =>
+  s.items.filter((i): i is Extract<Item, { t: "compaction" }> => i.t === "compaction");
 
 // The kernel shows a card the moment a call begins, before its arguments have
 // finished streaming. Only the full dispatch that follows carries args.
@@ -43,6 +45,42 @@ const result = (id: string): SessionEvent =>
   }) as SessionEvent;
 
 const done = (err?: string): SessionEvent => ({ kind: "turn_done", err }) as SessionEvent;
+
+describe("compaction lifecycle", () => {
+  it("keeps the started scale while a timeout retry clears partial summary text", () => {
+    const s = run([
+      { kind: "compaction_started", compaction: { trigger: "pressure", messages: 459, sourceTokens: 235_000 } } as SessionEvent,
+      { kind: "compaction_progress", text: "partial" } as SessionEvent,
+      { kind: "compaction_progress", compaction: { status: "retrying", reasonCode: "first_byte_timeout" } } as SessionEvent,
+    ]);
+    expect(compactions(s)[0].c).toMatchObject({
+      trigger: "pressure",
+      messages: 459,
+      sourceTokens: 235_000,
+      status: "retrying",
+      summary: "",
+    });
+  });
+
+  it("finishes a failed pass as failure without losing the started payload", () => {
+    const s = run([
+      { kind: "compaction_started", compaction: { trigger: "pressure", messages: 459, sourceTokens: 235_000 } } as SessionEvent,
+      { kind: "compaction_done", compaction: { status: "failed", reason: "provider unavailable", consecutiveFailures: 1 } } as SessionEvent,
+    ]);
+    expect(compactions(s)[0]).toMatchObject({
+      done: true,
+      c: { status: "failed", reason: "provider unavailable", messages: 459, sourceTokens: 235_000 },
+    });
+  });
+
+  it("adds a standalone failure card when planning failed before start", () => {
+    const s = run([
+      { kind: "compaction_done", compaction: { status: "failed", reasonCode: "candidate_rejected" } } as SessionEvent,
+    ]);
+    expect(compactions(s)).toHaveLength(1);
+    expect(compactions(s)[0].done).toBe(true);
+  });
+});
 
 describe("sealing a turn", () => {
   it("leaves a call that ran and reported alone", () => {

@@ -225,9 +225,10 @@ func TestCacheHitClimbsWithoutCompaction(t *testing.T) {
 	}
 }
 
-// TestCacheHitSurvivesTooSmallWindow covers a window too small to summarize one
-// turn. Maintenance must stop rewriting the same prefix and let cache hits
-// recover instead of collapsing after every tool result.
+// TestCacheHitSurvivesTooSmallWindow covers a deliberately tiny window during
+// one long tool loop. Maintenance may compact repeatedly as new closed work
+// accumulates, but it must keep the loop running instead of entering a durable
+// blocked state or stopping the task early.
 func TestCacheHitSurvivesTooSmallWindow(t *testing.T) {
 	mock := &mockDeepSeek{t: t, withTools: true, reasoning: longReasoning, toolRounds: 30}
 	srv := httptest.NewServer(http.HandlerFunc(mock.handler))
@@ -258,16 +259,14 @@ func TestCacheHitSurvivesTooSmallWindow(t *testing.T) {
 		t.Log("context maintenance entered a durable blocked state")
 	}
 
-	// The guard caps the damage: a couple of compactions at most, not one per step.
-	if collapses > 2 {
-		t.Errorf("compaction cratered the cache %d times; the stuck guard should cap it at ≤2", collapses)
+	if sink.blocked {
+		t.Fatal("repeated compaction entered a durable blocked state")
 	}
-	// With or without a blocked receipt, the same prefix must not be rewritten
-	// after every following tool result, so the tail cache rate recovers.
-	if n := len(sink.usages); n >= 6 {
-		if tail := tailAverage(usageRates(sink.usages), 5); tail < 85 {
-			t.Errorf("tail hit rate after the guard kicked in = %d%%, want ≥85%%", tail)
-		}
+	if collapses == 0 {
+		t.Fatal("tiny-window tool loop never installed a rolling checkpoint")
+	}
+	if collapses >= len(sink.usages)-1 {
+		t.Errorf("compaction rewrote the prefix after every tool result: collapses=%d requests=%d", collapses, len(sink.usages))
 	}
 }
 

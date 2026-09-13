@@ -36,6 +36,7 @@ import type { Appearance, CompactionRatioSettings, ThemePack } from "./look";
 import type { PermissionLists, PermissionRules, SandboxSettings } from "./boundary";
 import type { Protocol, ProviderCheck, ProviderDraft, ProviderEdit, ProviderEntry, ProviderProbe, ProviderSetup } from "./provider";
 import type { StoragePlan, StorageState } from "./storage";
+import type { ScheduleSnapshot } from "./schedule";
 
 export type * from "./plugin";
 
@@ -54,6 +55,7 @@ export type * from "./look";
 export type * from "./boundary";
 
 export type * from "./provider";
+export type * from "./schedule";
 
 export interface AgentPort {
   providerSetup(): Promise<ProviderSetup | null>;
@@ -276,6 +278,9 @@ export interface AgentPort {
   saveAppearance(look: Appearance): Promise<Appearance>;
   compactionRatio(): Promise<CompactionRatioSettings>;
   saveCompactionRatio(ratio: number): Promise<CompactionRatioSettings>;
+  schedules(): Promise<ScheduleSnapshot>;
+  deleteSchedule(id: string): Promise<void>;
+  clearSchedules(): Promise<void>;
   uploadWallpaper(blob: Blob): Promise<Appearance>;
   clearWallpaper(): Promise<void>;
   // Where the user put each extension surface, keyed "<pluginId>:<surfaceId>".

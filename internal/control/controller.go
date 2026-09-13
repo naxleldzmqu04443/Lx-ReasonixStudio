@@ -158,6 +158,8 @@ type Controller struct {
 	// tools spawn into it; Compose drains its completion notes into the next turn;
 	// Close cancels its still-running jobs.
 	jobs *jobs.Manager
+	// schedule owns durable conversation reminders and their wake-up timer.
+	schedule *scheduleManager
 	// workspaceLease is the Delivery writer owner shared with the executor.
 	// It is exposed only through a sanitized state snapshot for Desktop recovery.
 	workspaceLease *workspacelease.Owner
@@ -460,6 +462,9 @@ type Options struct {
 	Balance *billing.Cache
 	// Jobs is the session-scoped background-job manager (nil disables background jobs).
 	Jobs *jobs.Manager
+	// BuiltinTimerEnabled arms persisted conversation reminders. False keeps
+	// their state intact while preventing creation and delivery.
+	BuiltinTimerEnabled bool
 	// TaskStore remains a FileStore-compatible authority. Desktop injects one
 	// observed instance so recorder and task-control APIs share post-commit
 	// projection hints; nil preserves the ordinary FileStore.
@@ -623,6 +628,7 @@ func New(opts Options) *Controller {
 		runtimeOwner:                      runtimeOwner,
 		approval:                          newApprovalManager(opts.Policy, ToolApprovalAsk, opts.ApprovalTimeout),
 	}
+	c.schedule = newScheduleManager(opts.BuiltinTimerEnabled, c.deliverSchedule)
 	// Session-private temporary directory: reuse a shared Manager on hot
 	// rebuild, otherwise create one. Retain so ReleaseResources/Close drop the
 	// owner reference without racing a replacement Controller.
@@ -644,6 +650,7 @@ func New(opts Options) *Controller {
 	c.rebindCheckpoints(opts.SessionPath)
 	c.setActiveJobSession(opts.SessionPath)
 	c.rebindInbox()
+	c.rebindSchedule(opts.SessionPath)
 	// Observe Steer / unapplied-steer for durable inbox state transitions.
 	// Must wrap both the controller sink and the executor sink: agent.Steer
 	// emits on the executor path, TurnDone on the controller path.
@@ -656,6 +663,7 @@ func New(opts Options) *Controller {
 	if c.executor != nil {
 		c.wireMutationObserver()
 		c.executor.SetMemoryQueue(c)
+		c.executor.SetScheduleRuntime(c)
 	}
 	// Auto Guard is built into Auto. Ask and YOLO bypass it through the mode
 	// provider, so no separate enablement state is needed.
@@ -959,10 +967,16 @@ func (c *Controller) finishGuardedTurn(err error, completion *guardedTurnComplet
 		c.finishing = false
 		if c.closed {
 			c.mu.Unlock()
+			if c.schedule != nil {
+				c.schedule.setForegroundActive(false)
+			}
 			return
 		}
 		if len(c.parkedTurns) == 0 {
 			c.mu.Unlock()
+			if c.schedule != nil {
+				c.schedule.setForegroundActive(false)
+			}
 			// No parked compatibility body: admit the next durable inbox item.
 			c.maybeDispatchInbox()
 			return
@@ -2974,6 +2988,7 @@ func (c *Controller) NewSession() error {
 	// Old session keeps its inbox (paused); the fresh session starts empty.
 	c.pauseInboxOnRotate()
 	c.rebindInbox()
+	c.rebindSchedule(freshPath)
 	// A new session starts with no active goal: without this, a running goal's
 	// text kept injecting into the fresh session's first turns. The old
 	// session's goal-state sidecar was persisted before the rotation and stays
@@ -3060,6 +3075,7 @@ func (c *Controller) ClearSession() error {
 	c.rotateSessionTemp()
 	c.snapshotMu.Unlock()
 	c.rebindInbox()
+	c.rebindSchedule(freshPath)
 	// Same contract as NewSession: the fresh session starts with no active goal.
 	c.ClearGoal()
 	c.mu.Lock()
@@ -3446,6 +3462,7 @@ func (c *Controller) resume(s *agent.Session, path string, announceColdResume bo
 	}
 	c.snapshotMu.Unlock()
 	c.rebindInbox()
+	c.rebindSchedule(path)
 	c.recoverCheckpointTransactions()
 	c.recoverInterruptedTurn(path)
 	c.maybeColdResumePrune(path, announceColdResume)
@@ -4554,6 +4571,7 @@ func (c *Controller) setSessionPath(p string, fresh bool) {
 		follow(p)
 	}
 	c.rebindInbox()
+	c.rebindSchedule(p)
 	if !fresh {
 		c.recoverCheckpointTransactions()
 	}
@@ -4588,6 +4606,20 @@ func (c *Controller) History() []provider.Message {
 		return nil
 	}
 	return c.executor.Session().Snapshot() // copy — a turn may be appending concurrently
+}
+
+// SessionWorkDurationMs is the cumulative foreground work recorded in this
+// conversation. Running includes the finishing window and approval waits, so
+// the value advances until TurnDone has actually been delivered.
+func (c *Controller) SessionWorkDurationMs() int64 {
+	if c == nil || c.executor == nil {
+		return 0
+	}
+	duration := c.executor.Session().WorkDurationMs(c.Running())
+	if c.schedule != nil {
+		duration += c.schedule.idleWorkDuration()
+	}
+	return duration
 }
 
 // SessionHasUnsavedChanges tells desktop history whether it may safely refresh
@@ -5370,6 +5402,9 @@ func (c *Controller) close(fireSessionEnd bool, jobsMode closeJobsMode) {
 			default:
 				c.jobs.Close() // cancel any still-running background jobs
 			}
+		}
+		if c.schedule != nil {
+			c.schedule.close()
 		}
 		if c.cleanup != nil {
 			c.cleanup()

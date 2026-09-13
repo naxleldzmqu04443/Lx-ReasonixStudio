@@ -25,6 +25,9 @@
 | `view_image` | true | 读取本地 PNG、JPEG、GIF 或 WebP 图片，并把视觉内容直接插入支持图片的当前模型上下文。 |
 | `show_image` | true | 仅在用户确有必要查看时展示已有本地图片；只负责展示，不分析图片，也不把图片像素回传给模型。 |
 | `recall` | true | 按压缩摘要「折叠工作索引」里的 #n 地址取回被折叠的对话片段；文件与代码应重新读取，recall 用于无法重建的内容（用户原话、不该重跑的命令输出）。每次压缩重置取回预算，超额整体拒绝而非截断。 |
+| `schedule_create` | false | 为当前会话创建持久提醒。相对时间使用 after_seconds，指定时间使用带时区的 RFC3339 at，周期提醒使用 every_seconds（至少 300 秒）。提醒到点后会等待当前轮空闲再投递，不会打断工具或批准提示。 |
+| `schedule_delete` | false | 按 id 停止一个提醒，或使用 all=true 停止当前会话的全部提醒。 |
+| `schedule_list` | true | 列出当前会话的活动提醒、id 与下次触发时间。 |
 | `todo_write` | true | 记录并替换当前工作的结构化任务列表。 |
 | `wait` | true | 等待后台 job 完成并返回最终输出。 |
 | `web_fetch` | true | 通过 HTTP/HTTPS 获取 URL 文本内容。 |

@@ -1,5 +1,5 @@
 import { HttpError } from "./port";
-import type { Appearance, CompactionRatioSettings } from "./port";
+import type { Appearance, CompactionRatioSettings, ScheduleSnapshot } from "./port";
 import { STORAGE as LANG } from "../i18n";
 
 // The appearance half of the fixture. It is held in memory rather than written
@@ -13,7 +13,7 @@ export class MockLook {
   // comes back in the language you chose. A fixture that started blank instead
   // reported "follow the machine" on every reload and yanked the window back —
   // the switch looked broken in development and nowhere else.
-  private look: Appearance = { language: localStorage.getItem(LANG) ?? undefined };
+  private look: Appearance = { language: localStorage.getItem(LANG) ?? undefined, builtinTimerEnabled: true };
   private ratio: CompactionRatioSettings = { ratio: 0.85, defaultRatio: 0.85 };
 
   async appearance(): Promise<Appearance> {
@@ -36,6 +36,13 @@ export class MockLook {
     this.ratio = { ...this.ratio, ratio };
     return { ...this.ratio };
   }
+
+  private scheduleState: ScheduleSnapshot = { enabled: true, items: [] };
+  async schedules(): Promise<ScheduleSnapshot> { return { ...this.scheduleState, items: [...this.scheduleState.items] }; }
+  async deleteSchedule(id: string): Promise<void> {
+    this.scheduleState = { ...this.scheduleState, items: this.scheduleState.items.filter((item) => item.id !== id) };
+  }
+  async clearSchedules(): Promise<void> { this.scheduleState = { ...this.scheduleState, items: [] }; }
 
   // The kernel refuses with a code, so the fixture does too — otherwise the
   // path that turns a code into a sentence is never exercised in development.

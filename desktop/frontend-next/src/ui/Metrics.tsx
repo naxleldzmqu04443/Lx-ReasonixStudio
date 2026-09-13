@@ -1,18 +1,22 @@
 import { memo, useMemo } from "react";
 import { t } from "../i18n";
-import type { ContextBreakdown, JobEntry, McpEntry, WorkspaceChanges } from "../port/port";
+import type { AgentPort, ContextBreakdown, JobEntry, McpEntry, WorkspaceChanges } from "../port/port";
 import type { ExtensionSurface } from "../port/wire";
 import type { Item, Metrics as M, PlanStep } from "../state/session";
 import { Plan } from "./Plan";
 import { Cache } from "./panels/Cache";
 import { Context } from "./panels/Context";
+import { Compactions } from "./panels/Compactions";
+import { Runtime } from "./panels/Runtime";
 import { Agents, tasksOf } from "./panels/Agents";
 import { Jobs } from "./panels/Jobs";
+import { Schedules } from "./panels/Schedules";
 import { Files, pending } from "./panels/Files";
 import { Mcp } from "./panels/Mcp";
 import { Extensions } from "./panels/Extensions";
 
 interface Props {
+  port: AgentPort;
   metrics: M;
   plan: PlanStep[];
   items: Item[];
@@ -23,6 +27,7 @@ interface Props {
   done: boolean;
   tree: WorkspaceChanges | null;
   ctx: ContextBreakdown | null;
+  runDurationMs: number;
   yolo: boolean;
   onSettings: () => void;
   panels: ExtensionSurface[];
@@ -56,6 +61,8 @@ const Rail = memo(function Rail({
   done,
   tree,
   ctx,
+  runDurationMs,
+  port,
   yolo,
   onSettings,
   panels,
@@ -70,8 +77,13 @@ const Rail = memo(function Rail({
       </div>
       <div className="scroll">
         <Cache metrics={metrics} rate={rate} done={done} />
-        <Context ctx={ctx} />
+        <div className="compaction-group">
+          <Context ctx={ctx} />
+          <Compactions ctx={ctx} />
+        </div>
+        <Runtime milliseconds={runDurationMs} />
         <Agents tasks={tasks} />
+        <Schedules port={port} />
         <Jobs jobs={jobs} />
         <Mcp servers={mcp} onOpen={onSettings} />
         <Extensions panels={panels} views={views} onInvoke={onExtInvoke} onMove={onMoveSurface} />

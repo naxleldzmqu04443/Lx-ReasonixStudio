@@ -102,6 +102,7 @@ type StreamAttempt struct {
 // ToWire converts a typed runtime event into the shared frontend JSON contract.
 func ToWire(e event.Event) Event {
 	w := Event{Kind: kindNames[e.Kind], Text: e.Text, Detail: e.Detail, Reasoning: e.Reasoning, ItemID: e.ItemID}
+	w.Compaction = compactionForEvent(e)
 	if len(e.MemoryCitations) > 0 {
 		w.MemoryCitations = ToWireMemoryCitations(e.MemoryCitations)
 	}
@@ -159,8 +160,6 @@ func ToWire(e event.Event) Event {
 		}
 	case event.AskRequest:
 		w.Ask = ToWireAsk(e.Ask)
-	case event.CompactionStarted, event.CompactionDone:
-		w.Compaction = toWireCompaction(e.Compaction)
 	case event.ContextMaintenanceEvent:
 		if m := e.Maintenance; m != nil {
 			w.Maintenance = &ContextMaintenance{
@@ -222,6 +221,18 @@ func ToWire(e event.Event) Event {
 		}
 	}
 	return w
+}
+
+func compactionForEvent(e event.Event) *Compaction {
+	switch e.Kind {
+	case event.CompactionStarted, event.CompactionDone:
+		return toWireCompaction(e.Compaction)
+	case event.CompactionProgress:
+		if e.Compaction.Status != "" {
+			return toWireCompaction(e.Compaction)
+		}
+	}
+	return nil
 }
 
 func toWireUsage(e event.Event) *Usage {
@@ -319,9 +330,14 @@ func ToWireMemoryCitations(in []provider.MemoryCitation) []MemoryCitation {
 
 // Compaction is the JSON form of an event.Compaction.
 type Compaction struct {
-	Trigger  string `json:"trigger,omitempty"`
-	Messages int    `json:"messages,omitempty"`
-	Summary  string `json:"summary,omitempty" externalizable:"true"`
+	Trigger             string `json:"trigger,omitempty"`
+	Messages            int    `json:"messages,omitempty"`
+	Summary             string `json:"summary,omitempty" externalizable:"true"`
+	Status              string `json:"status,omitempty"`
+	ReasonCode          string `json:"reasonCode,omitempty"`
+	Reason              string `json:"reason,omitempty"`
+	ReceivedChars       int    `json:"receivedChars,omitempty"`
+	ConsecutiveFailures int    `json:"consecutiveFailures,omitempty"`
 	// What the fold cost, and what the digest kept of it.
 	SourceTokens     int  `json:"sourceTokens,omitempty"`
 	ProjectionTokens int  `json:"projectionTokens,omitempty"`
@@ -333,7 +349,8 @@ type Compaction struct {
 func toWireCompaction(c event.Compaction) *Compaction {
 	return &Compaction{
 		Trigger: c.Trigger, Messages: c.Messages,
-		Summary:      c.Summary,
+		Summary: c.Summary, Status: c.Status, ReasonCode: c.ReasonCode, Reason: c.Reason,
+		ReceivedChars: c.ReceivedChars, ConsecutiveFailures: c.ConsecutiveFailures,
 		SourceTokens: c.SourceTokens, ProjectionTokens: c.ProjectionTokens,
 		CoverageRequired: c.CoverageRequired, CoverageMissing: c.CoverageMissing,
 		CoverageRepaired: c.CoverageRepaired,

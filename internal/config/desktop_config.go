@@ -24,6 +24,7 @@ type DesktopConfig struct {
 	DisplayMode             string            `toml:"display_mode"`               // standard|compact (legacy "minimal" maps to compact); transcript display mode
 	ImageInputEnabled       *bool             `toml:"image_input_enabled"`        // nil/true enables user images and the built-in view_image tool
 	ShowImageEnabled        *bool             `toml:"show_image_enabled"`         // nil/true exposes the display-only show_image tool
+	BuiltinTimerEnabled     *bool             `toml:"builtin_timer_enabled"`      // nil/true exposes durable AI-created conversation reminders
 	PreserveViewImages      bool              `toml:"preserve_view_images"`       // deprecated compatibility field; view_image now always archives its input
 	StatusBarStyle          string            `toml:"status_bar_style"`           // icon|text; desktop status bar metric labels
 	StatusBarItems          []string          `toml:"status_bar_items"`           // ordered visible desktop status bar items
@@ -63,6 +64,12 @@ func (c *Config) SetDesktopImageInputEnabled(enabled bool) error {
 func (c *Config) SetDesktopShowImageEnabled(enabled bool) error {
 	c.Desktop.ShowImageEnabled = new(bool)
 	*c.Desktop.ShowImageEnabled = enabled
+	return nil
+}
+
+func (c *Config) SetDesktopBuiltinTimerEnabled(enabled bool) error {
+	c.Desktop.BuiltinTimerEnabled = new(bool)
+	*c.Desktop.BuiltinTimerEnabled = enabled
 	return nil
 }
 

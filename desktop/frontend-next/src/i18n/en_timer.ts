@@ -1,0 +1,21 @@
+export const EN_TIMER: Record<string, string> = {
+  "定时器": "Timers",
+  "停止所有定时器": "Stop all timers",
+  "停止全部": "Stop all",
+  "停止这个定时器": "Stop this timer",
+  "类型": "Type",
+  "下次触发": "Next trigger",
+  "创建时间": "Created",
+  "任务 ID": "Job ID",
+  "状态": "Status",
+  "运行中": "Running",
+  "开始时间": "Started",
+  "已运行": "Elapsed",
+  "重复": "Repeating",
+  "一次性": "One-time",
+  "指定时间": "Exact time",
+  "已暂停": "Paused",
+  "启用内置定时器": "Enable built-in timers",
+  "允许 AI 创建、查看和停止会话内提醒。关闭后暂停触发和创建，已有定时器会保留。":
+    "Allow AI to create, inspect, and stop reminders in a conversation. Turning this off pauses creation and delivery while preserving existing timers.",
+};

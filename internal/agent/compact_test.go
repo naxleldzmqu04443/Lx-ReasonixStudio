@@ -428,9 +428,7 @@ func TestMaybeCompactForceCeilingBypassesEconomics(t *testing.T) {
 	}
 }
 
-func TestMaybeCompactSkipsLowValueRegionBeforeForceCeiling(t *testing.T) {
-	// Above compact_ratio but below the physical hard ceiling: low-value folds
-	// are rejected by foldEconomics without calling the summarizer.
+func TestMaybeCompactHasNoEconomicSkipAboveThreshold(t *testing.T) {
 	const window = 10_000
 	sess := &Session{Messages: []provider.Message{
 		{Role: provider.RoleSystem, Content: "sys"},
@@ -439,19 +437,13 @@ func TestMaybeCompactSkipsLowValueRegionBeforeForceCeiling(t *testing.T) {
 		{Role: provider.RoleUser, Content: "next"},
 		{Role: provider.RoleAssistant, Content: "ok"},
 	}}
-	prov := &fakeProvider{reply: "should not summarize"}
+	prov := &fakeProvider{reply: "small summary"}
 	a := New(prov, tool.NewRegistry(), sess, Options{ContextWindow: window, CompactRatio: 0.85, RecentKeep: 2}, event.Discard)
 
 	// fold trigger = 8500; hard = 9744. Observe between them.
 	prepareForObservedUsage(a, context.Background(), &provider.Usage{PromptTokens: 8600})
-	if got := len(sess.Messages); got != 5 {
-		t.Fatalf("low-value region should not compact before force ceiling, len = %d", got)
-	}
-	if len(prov.got) != 0 {
-		t.Fatalf("summarizer was called for low-value non-forced region: %+v", prov.got)
-	}
-	if a.currentProjectionVersion() != 0 {
-		t.Fatalf("low-value region installed projection version %d", a.currentProjectionVersion())
+	if len(prov.got) == 0 {
+		t.Fatal("the user threshold was crossed but an economic gate skipped the summary")
 	}
 }
 
@@ -602,37 +594,6 @@ func TestSummarizeToolArgs(t *testing.T) {
 	}
 }
 
-// TestMaybeCompactClearsStuckLatchAnywhereBelowTrigger pins the documented
-// contract that any turn under the compact trigger is "breathing room" that
-// clears the stuck latch. The snip band ([snip, high)) is the regression: it
-// returned before the reset ran, so a compaction that healthily settled the
-// prompt at, say, 70% of the window left the session latched as "window too
-// small" — silently disabling auto-compaction for the rest of the run.
-func TestMaybeCompactClearsStuckLatchAnywhereBelowTrigger(t *testing.T) {
-	// contextWindow 20000 => soft 10000, snip 12000, high (trigger) 16000.
-	for _, tc := range []struct {
-		name   string
-		prompt int
-	}{
-		{"below soft", 8000},
-		{"soft band", 11000},
-		{"snip band", 14000},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			sess := NewSession("sys")
-			sess.Add(provider.Message{Role: provider.RoleUser, Content: "hi"})
-			a := New(&fakeProvider{reply: "- summary"}, tool.NewRegistry(), sess, Options{ContextWindow: 20000}, event.Discard)
-			a.sess.compaction.stuck = true
-
-			prepareForObservedUsage(a, context.Background(), &provider.Usage{PromptTokens: tc.prompt})
-
-			if a.sess.compaction.stuck {
-				t.Fatalf("prompt %d sits under the trigger; want the latch cleared", tc.prompt)
-			}
-		})
-	}
-}
-
 // TestMaybeCompactDefersWhenOnlyActiveTurnRemains proves current-turn
 // protection wins over a synthetic pressure observation.
 func TestMaybeCompactDefersWhenOnlyActiveTurnRemains(t *testing.T) {
@@ -641,9 +602,6 @@ func TestMaybeCompactDefersWhenOnlyActiveTurnRemains(t *testing.T) {
 	a := New(&fakeProvider{reply: "- summary"}, tool.NewRegistry(), sess, Options{ContextWindow: 20000}, event.Discard)
 
 	prepareForObservedUsage(a, context.Background(), &provider.Usage{PromptTokens: 17000})
-	if a.sess.compaction.stuck {
-		t.Fatal("active turn should be deferred, not durably blocked")
-	}
 	version := a.currentProjectionVersion()
 	prepareForObservedUsage(a, context.Background(), &provider.Usage{PromptTokens: 17000})
 	if got := a.currentProjectionVersion(); got != version {
@@ -659,8 +617,8 @@ func TestCompactTriggerIgnoresConfiguredOutputBudget(t *testing.T) {
 	if got := a.hardInputCeiling(); got != 100_000-protocolReserveTokens {
 		t.Fatalf("hard ceiling = %d, want window minus protocol reserve only", got)
 	}
-	if got := a.checkpointCeiling(); got != 50_000 {
-		t.Fatalf("checkpoint ceiling = %d, want 50000", got)
+	if got := a.checkpointCeiling(); got != 34_000 {
+		t.Fatalf("checkpoint ceiling = %d, want 34000", got)
 	}
 }
 

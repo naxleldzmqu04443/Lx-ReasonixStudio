@@ -18,9 +18,13 @@ import { NoticeCard } from "./cards/NoticeCard";
 import { RememberCard } from "./cards/RememberCard";
 import { ExtensionCard } from "./cards/ExtensionCard";
 import { Rail, type RailMark } from "./Rail";
+import { shouldFollowTranscript, shouldReleaseTranscriptFollow } from "./transcript_follow";
 
 interface Props {
   items: Item[];
+  // The whole turn remains live through model text, tools, compaction and
+  // approval waits. Tool cards are content too, even when no text is streaming.
+  running: boolean;
   // Changes only when the transcript's composition does — see state/session.
   revision: number;
   waiting: Waiting;
@@ -138,7 +142,7 @@ function estimateBlockHeight(items: Item[]): number {
   return h;
 }
 
-export function Transcript({ items, revision, waiting, scroll, hidden, onPinned, jump, onApprove, onAnswer, onSuggest, onForget, onExtInvoke, onExtSubmit, takeovers = {}, checkpoints, onPrepareRewind, onCommitRewind, onUndoRewind, onPrepareFileRevert, onCommitFileRevert, needsProject, onOpenProject, onKeepHere }: Props) {
+export function Transcript({ items, running, revision, waiting, scroll, hidden, onPinned, jump, onApprove, onAnswer, onSuggest, onForget, onExtInvoke, onExtSubmit, takeovers = {}, checkpoints, onPrepareRewind, onCommitRewind, onUndoRewind, onPrepareFileRevert, onCommitFileRevert, needsProject, onOpenProject, onKeepHere }: Props) {
   // A block the selection touches must not leave the DOM. Unmounting the node a
   // selection is anchored to makes the browser remap that selection onto
   // whatever is still mounted — which reads as "I selected up there and the
@@ -162,17 +166,12 @@ export function Transcript({ items, revision, waiting, scroll, hidden, onPinned,
   const live = last?.t === "say" && !last.done ? last : undefined;
   const blocks = useBlocks(items, live ? items.length - 1 : items.length, revision);
 
-  // Following answers work in progress, not the furniture: a mounted block, a
-  // settled tool, a font landing — none of those is new content, and yanking
-  // the reader back down for them is the "jumps when nothing is running" bug.
-  // The ref version is what the ResizeObserver reads, so the observer never
-  // has to be rebuilt as activity crosses the bottom line.
-  const liveActive = live !== undefined || waiting.ttftSince !== undefined;
-  const activeAt = useRef(liveActive);
-  activeAt.current = liveActive;
-  // A live answer that just finished still gets one last follow, so its final
-  // lines land in the viewport before the follow switches off.
-  const wasLive = useRef(false);
+  // The turn, rather than the shape of its last card, decides whether growth is
+  // live. Bash progress and compaction can grow without an unfinished `say`.
+  // Keeping this in a ref lets the one ResizeObserver survive state changes.
+  const runningAt = useRef(running);
+  runningAt.current = running;
+  const wasRunning = useRef(false);
 
   // Set while a follow is scrolling, so the resize it causes is not read as new
   // content arriving.
@@ -270,6 +269,17 @@ export function Transcript({ items, revision, waiting, scroll, hidden, onPinned,
     const mark = () => {
       gesture.current = performance.now();
     };
+    let pointerY: number | null = null;
+    const onPointerDown = (e: PointerEvent) => {
+      pointerY = e.clientY;
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (pointerY === null || e.buttons === 0 || Math.abs(e.clientY - pointerY) <= 3) return;
+      mark();
+    };
+    const onPointerEnd = () => {
+      pointerY = null;
+    };
     const onWheel = (e: WheelEvent) => (e.deltaY < 0 ? release() : mark());
     const onKey = (e: KeyboardEvent) => {
       if (["ArrowUp", "PageUp", "Home"].includes(e.key)) release();
@@ -282,19 +292,34 @@ export function Transcript({ items, revision, waiting, scroll, hidden, onPinned,
       const top = root.scrollTop;
       const up = top < wasAt.current - 2;
       wasAt.current = top;
-      if (!up || self.current || !at.current || performance.now() < quiet.current) return;
-      if (root.scrollHeight - top - root.clientHeight <= 48) return;
+      const now = performance.now();
+      const recentGesture = gesture.current > 0 && now - gesture.current <= 400;
+      if (!shouldReleaseTranscriptFollow({
+        movingUp: up,
+        selfScrolling: self.current,
+        pinned: at.current,
+        quiet: now < quiet.current,
+        distanceFromBottom: root.scrollHeight - top - root.clientHeight,
+        running: runningAt.current,
+        recentGesture,
+      })) return;
       release();
     };
     root.addEventListener("wheel", onWheel, { passive: true });
     root.addEventListener("keydown", onKey);
-    root.addEventListener("pointerdown", mark);
+    root.addEventListener("pointerdown", onPointerDown);
+    addEventListener("pointermove", onPointerMove);
+    addEventListener("pointerup", onPointerEnd);
+    addEventListener("pointercancel", onPointerEnd);
     root.addEventListener("touchmove", mark, { passive: true });
     root.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       root.removeEventListener("wheel", onWheel);
       root.removeEventListener("keydown", onKey);
-      root.removeEventListener("pointerdown", mark);
+      root.removeEventListener("pointerdown", onPointerDown);
+      removeEventListener("pointermove", onPointerMove);
+      removeEventListener("pointerup", onPointerEnd);
+      removeEventListener("pointercancel", onPointerEnd);
       root.removeEventListener("touchmove", mark);
       root.removeEventListener("scroll", onScroll);
     };
@@ -379,21 +404,19 @@ export function Transcript({ items, revision, waiting, scroll, hidden, onPinned,
     if (at.current) initBottom();
   }, [hidden, initBottom]);
 
-  // Before paint: the reader must never see a frame where new text landed and
-  // the view had not caught up. Only a message being written (or a reply being
-  // waited on) is followed though — settled cards growing, blocks mounting,
-  // fonts arriving are not content, and following them is the jump.
+  // Before paint: every transcript change made by a live turn follows, including
+  // tool progress/results, compaction and approval cards. Idle layout changes
+  // stay put, and a reader who scrolled up has already cleared `pinned`.
   useLayoutEffect(() => {
-    if (pinned && liveActive) follow();
-  }, [items, pinned, follow, liveActive]);
+    if (shouldFollowTranscript(pinned, running)) follow();
+  }, [items, pinned, running, follow]);
 
-  // The transition off live still needs one follow so the answer's last lines
-  // are not left under the fold; after that the view stays where the reader
-  // put it until the next task starts.
+  // turn_done may append the final receipt in the same render that clears
+  // running. Give that boundary one last follow, then idle geometry is ignored.
   useLayoutEffect(() => {
-    if (live === undefined && wasLive.current && at.current) follow();
-    wasLive.current = live !== undefined;
-  }, [live, follow]);
+    if (!running && wasRunning.current && at.current) follow();
+    wasRunning.current = running;
+  }, [running, follow]);
 
   // A mark's message may be inside an unmounted block, which has no node to
   // scroll to. Land on the block first — that always exists, holding its own
@@ -442,21 +465,21 @@ export function Transcript({ items, revision, waiting, scroll, hidden, onPinned,
     initBottom();
   }, [jump, initBottom, onPinned]);
 
-  // Blocks mounting and unmounting move the bottom out from under a follow that
-  // only fires on events — which left the viewport stranded half a transcript
-  // up. Watching the height itself covers every cause: a block loading, a card
-  // expanding, a webfont finally arriving. The same gate applies as to the
-  // event follows: without running work, a height change is furniture, not
-  // content, and must not pull the reader back down.
+  // Blocks mounting/unmounting and a changing viewport can move the bottom out
+  // from under an event-only follow. Watch both content and scroller geometry:
+  // this covers tool growth, font arrival, a window resize and composer drag.
+  // Only live-turn geometry follows, preserving the idle anti-jump guard.
   useEffect(() => {
     const el = flow.current;
-    if (!el) return;
+    const root = scroll.current;
+    if (!el || !root) return;
     const ro = new ResizeObserver(() => {
-      if (at.current && activeAt.current) follow();
+      if (shouldFollowTranscript(at.current, runningAt.current)) follow();
     });
     ro.observe(el);
+    ro.observe(root);
     return () => ro.disconnect();
-  }, [follow]);
+  }, [scroll, follow]);
 
   // Only a message still being written can grow; anything else is final the
   // moment it lands, so the split is exactly one card wide.

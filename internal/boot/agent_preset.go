@@ -59,6 +59,9 @@ func CoreProviderToolNames() []string {
 		"compress",
 		"recall",
 		"context_budget",
+		"schedule_create",
+		"schedule_list",
+		"schedule_delete",
 		"use_capability",
 	}
 }
@@ -121,4 +124,10 @@ func applyUnifiedProviderToolSurface(reg *tool.Registry, goalTurnsUnreachable bo
 		}
 	}
 	reg.SetProviderVisibleTools(allow)
+}
+
+func applyBuiltinTimerSetting(reg *tool.Registry, enabled bool) {
+	if reg != nil && !enabled {
+		reg.RemovePrefix("schedule_")
+	}
 }

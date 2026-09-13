@@ -1,5 +1,5 @@
 import { SseHttp } from "./sse_http";
-import type { Appearance, CompactionRatioSettings } from "./port";
+import type { Appearance, CompactionRatioSettings, ScheduleSnapshot } from "./port";
 
 // The appearance half of the port. Chained the way the fixture's faces are, so
 // SsePort satisfies AgentPort in one declaration and each subject keeps its own
@@ -18,6 +18,7 @@ export class SseLook extends SseHttp {
       imageInputEnabled: look.imageInputEnabled !== false,
       showImageEnabled: look.showImageEnabled !== false,
       completionNotificationsEnabled: look.completionNotificationsEnabled === true,
+      builtinTimerEnabled: look.builtinTimerEnabled !== false,
       opacity: look.wallpaper?.opacity ?? 0,
       dim: look.wallpaper?.dim ?? 0,
       focusX: look.wallpaper?.focusX ?? 0.5,
@@ -29,6 +30,17 @@ export class SseLook extends SseHttp {
   }
   saveCompactionRatio(ratio: number) {
     return this.post0<CompactionRatioSettings>("/compaction-ratio", { ratio });
+  }
+  schedules() {
+    return this.get<ScheduleSnapshot>("/schedules");
+  }
+  async deleteSchedule(id: string) {
+    const res = await fetch(this.base + "/schedules/" + encodeURIComponent(id), { method: "DELETE", credentials: "same-origin" });
+    if (!res.ok) throw new Error(`/schedules/${id}: ${res.status}`);
+  }
+  async clearSchedules() {
+    const res = await fetch(this.base + "/schedules", { method: "DELETE", credentials: "same-origin" });
+    if (!res.ok) throw new Error(`/schedules: ${res.status}`);
   }
 
   // JSON, not raw bytes: csrfGuard admits nothing else, which is what stops a

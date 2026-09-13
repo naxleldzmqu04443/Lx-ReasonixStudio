@@ -38,9 +38,11 @@ func (a *Agent) contextMaintenanceBlocked(inputHash string) (bool, string) {
 	if r.Status != "blocked" && r.Status != "failed" {
 		return false, ""
 	}
-	// Generation-scoped: once this generation fails, automatic maintenance
-	// does not pay for another summary until a successful install, manual
-	// compress, or lineage change advances the generation.
+	// The same failed input is not retried. Newly closed tool work changes the
+	// hash and gets another pre-sampling maintenance opportunity.
+	if inputHash != "" && r.BlockedInputHash != "" && inputHash != r.BlockedInputHash {
+		return false, ""
+	}
 	return true, firstNonEmpty(a.sess.compactionState.BlockedReason, r.Reason)
 }
 
@@ -87,7 +89,7 @@ func (a *Agent) recordContextMaintenanceOutcome(inputHash, trigger, action, stat
 	previous := state
 	if state.LastReceipt != nil &&
 		(state.LastReceipt.Status == "blocked" || state.LastReceipt.Status == "failed") &&
-		state.LastReceipt.Action == action {
+		state.LastReceipt.Action == action && state.LastReceipt.BlockedInputHash == inputHash {
 		a.sess.compactionMu.Unlock()
 		return
 	}
@@ -140,8 +142,4 @@ func (a *Agent) emitCompactionTelemetry(t CompactionTelemetry) {
 		detail += " err_type=" + t.Error
 	}
 	a.svc.sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelInfo, Text: "compaction telemetry", Detail: detail})
-}
-
-func (a *Agent) emitCompactionAborted(trigger string) {
-	a.svc.sink.Emit(event.Event{Kind: event.CompactionDone, Compaction: event.Compaction{Trigger: trigger}})
 }

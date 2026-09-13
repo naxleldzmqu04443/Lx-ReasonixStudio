@@ -66,6 +66,13 @@ func TestCommitSummaryEmitsOutsideCompactionLock(t *testing.T) {
 	if got := a.currentProjectionVersion(); got != 1 {
 		t.Fatalf("projection version = %d, want 1", got)
 	}
+	if got := a.ContextBreakdown().CompactionCount; got != 1 {
+		t.Fatalf("session compaction count = %d, want 1", got)
+	}
+	disk, ok, err := LoadCompactionState(path)
+	if err != nil || !ok || disk.CompactionCount != 1 {
+		t.Fatalf("persisted compaction count = %d ok=%t err=%v", disk.CompactionCount, ok, err)
+	}
 }
 
 // TestCommitSurvivesPostPublishDirSyncFailure locks the publish contract:

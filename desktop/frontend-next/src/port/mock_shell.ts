@@ -58,4 +58,7 @@ export class MockShell extends MockExtensions {
 
 // 够把分段条和悬停面板画出来的一份构成：工具定义比对话本身还大，正是这个面板
 // 要让人看见的那种情况。
-const CONTEXT: ContextBreakdown = { used: 24800, window: 128000, system: 5200, tools: 7400, user: 1800, reply: 3100, output: 7300 };
+const CONTEXT: ContextBreakdown = {
+  used: 24800, window: 128000, system: 5200, tools: 7400, user: 1800,
+  reply: 3100, output: 7300, compactAt: 108800, compactionCount: 2,
+};

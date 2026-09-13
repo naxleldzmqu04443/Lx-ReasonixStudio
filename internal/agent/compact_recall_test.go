@@ -57,6 +57,20 @@ func TestRecallCarriesToolResultsWithTheirCall(t *testing.T) {
 	}
 }
 
+func TestRecallSearchFindsExactFoldedUserAndToolOutput(t *testing.T) {
+	a := recallAgent(t, 4, 128_000)
+	a.sess.conversation.Messages[3].RawContent = "func rareNeedleFromOriginalOutput() int { return 42 }"
+
+	user, err := a.RecallContext(context.Background(), tool.RecallRequest{Query: "never rewrite history"})
+	if err != nil || len(user.Hits) == 0 || user.Hits[0].Position != 1 {
+		t.Fatalf("user search = %+v err=%v, want canonical #1", user, err)
+	}
+	output, err := a.RecallContext(context.Background(), tool.RecallRequest{Query: "rareNeedleFromOriginalOutput"})
+	if err != nil || len(output.Hits) == 0 || output.Hits[0].Position != 2 {
+		t.Fatalf("tool search = %+v err=%v, want call address #2", output, err)
+	}
+}
+
 // A position still in the model's context is not folded, and recalling it
 // would pay twice for one fact.
 func TestRecallRefusesWhatIsStillVisible(t *testing.T) {

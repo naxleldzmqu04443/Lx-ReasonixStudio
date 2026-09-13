@@ -7,10 +7,14 @@
 // screen at a time, and a term is only right relative to the ones beside it.
 import { EN_KERNEL } from "./en_kernel";
 import { EN_SETTINGS } from "./en_settings";
+import { EN_COMPACTION } from "./en_compaction";
+import { EN_TIMER } from "./en_timer";
 
 export const EN: Record<string, string> = {
   ...EN_SETTINGS,
   ...EN_KERNEL,
+  ...EN_COMPACTION,
+  ...EN_TIMER,
   // ── 转录：卡片与流 ───────────────────────────────────────────────
   "交待一件事，它自己往下做": "Give it one thing to do, and it runs with it",
   "读代码、联网查证、派子代理、改文件 —— 每一步都同时落进「轨迹」，那是机器记录，不是给人读的叙事。":
@@ -93,6 +97,11 @@ export const EN: Record<string, string> = {
   "更早的 {n} 个未列出": "{n} earlier files not listed",
   "上下文": "Context",
   "上下文构成": "What fills the context",
+  "压缩阈值": "Compaction threshold",
+  "会话压缩阈值": "Session compaction threshold",
+	"会话压缩次数": "Session compactions",
+  "运行时间": "Runtime",
+  "调整输入框高度": "Resize message box",
   "系统提示": "System prompt",
   "基础指令、记忆、技能清单": "Base instructions, memory, the skill list",
   "工具定义": "Tool definitions",

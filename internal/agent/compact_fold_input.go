@@ -75,9 +75,8 @@ func (a *Agent) summaryInputBudget(instructions string) int {
 	return budget
 }
 
-// foldToSummary turns a fold region into one digest with at most one provider
-// request. Oversized input is shortened deterministically for the summarizer
-// only; multi-span merge and application-layer retries are gone.
+// foldToSummary turns a fold region into one digest. Oversized input is
+// shortened deterministically; a timed-out summary may be retried once.
 func (a *Agent) foldToSummary(ctx context.Context, fold []provider.Message, instructions string) (foldSummary, error) {
 	res := foldSummary{Mode: CompactionModeSummarized, Spans: 1, FoldTokens: a.summaryInputTokens(fold)}
 	budget := a.summaryInputBudget(instructions)

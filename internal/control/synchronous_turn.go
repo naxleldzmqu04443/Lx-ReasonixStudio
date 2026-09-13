@@ -39,12 +39,18 @@ func (c *Controller) runSynchronousTurn(
 	c.running = true
 	c.canceling = false
 	c.mu.Unlock()
+	if c.schedule != nil {
+		c.schedule.setForegroundActive(true)
+	}
 	finish := func() {
 		c.mu.Lock()
 		c.running = false
 		c.cancel = nil
 		c.canceling = false
 		c.mu.Unlock()
+		if c.schedule != nil {
+			c.schedule.setForegroundActive(false)
+		}
 		cancel()
 	}
 	if onAdmitted != nil {

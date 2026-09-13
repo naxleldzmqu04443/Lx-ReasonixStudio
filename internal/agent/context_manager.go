@@ -5,24 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync/atomic"
 
 	"reasonix/internal/provider"
 )
 
-// compactionProgress is how compaction is faring in this session: whether a
-// fold stopped reducing, and the turn the last one committed under. Both are
-// cleared together whenever the lineage resets, which is why they travel as
-// one value rather than two fields.
+// compactionProgress is how compaction is faring in this session.
 type compactionProgress struct {
-	stuck bool // a fold landed above the trigger, so pressure retries are pointless
-	// lastTurn stops the post-turn observer and the pre-send preflight from
-	// paying for two summaries during one active tool loop.
-	lastTurn atomic.Int64
 	// lastUserTurns is what the most recent fold could and could not hold of
 	// the user's own words. The notice fires once, at the moment of the fold;
 	// this is what /context can still answer with afterwards.
 	lastUserTurns userTurnRetention
+	failures      compactionFailureHistory
 }
 
 // ContextManager is the sole owner of provider-visible context maintenance.
@@ -59,9 +52,9 @@ func (a *Agent) PrepareContext(ctx context.Context) error {
 	return err
 }
 
-// Prepare is the sole automatic maintenance entry. Below compact_ratio it does
-// nothing. At or above the trigger it runs one summary transaction that either
-// installs a checkpoint or records a generation-scoped blocked/failed receipt.
+// Prepare runs before every model sampling request. Completed tool transactions
+// may therefore be folded repeatedly during one long task without interrupting
+// the tool loop or asking the model to finish early.
 func (m ContextManager) Prepare(ctx context.Context, policy ContextPreparePolicy) (PreparedContext, error) {
 	if policy.Trigger == "" {
 		policy.Trigger = CompactionTriggerPressure
@@ -95,17 +88,21 @@ func (m ContextManager) prepareOnce(ctx context.Context, policy ContextPreparePo
 		est = policy.ObservedInputTokens
 		prepared.InputTokens = est
 	}
+	if est >= fold && policy.Trigger != CompactionTriggerManual {
+		pruned, err := a.pruneToolResultsAtPressure(visible, est, policy.Trigger)
+		if err != nil {
+			return PreparedContext{}, err
+		}
+		if pruned {
+			prepared = m.currentPrepared()
+			visible, est, ownEst = prepared.Messages, prepared.InputTokens, prepared.InputTokens
+		}
+	}
 	inputHash := a.contextMaintenanceInputHash(visible)
 	if blocked, reason := a.contextMaintenanceBlocked(inputHash); blocked && policy.Trigger != CompactionTriggerManual {
 		if policy.Trigger == CompactionTriggerOverflow || est >= hard {
 			return PreparedContext{}, fmt.Errorf("%w: %s", ErrCompactionRequired, reason)
 		}
-		return prepared, nil
-	}
-	if est < fold {
-		a.sess.compaction.stuck = false
-	}
-	if a.sess.compaction.stuck && policy.Trigger == CompactionTriggerPressure {
 		return prepared, nil
 	}
 	// One user trigger. Overflow is a one-shot physical recovery path only.
@@ -128,6 +125,11 @@ func (m ContextManager) foldContext(ctx context.Context, prepared PreparedContex
 		// recording it as one would blame the summarizer for this generation,
 		// and degrading around it would fold a view nobody is waiting for.
 		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+			return PreparedContext{}, err
+		}
+		if errors.Is(err, ErrCompactionFailureLimit) {
+			reason := err.Error()
+			a.recordContextMaintenanceOutcome(inputHash, policy.Trigger, "summary", "failed", reason)
 			return PreparedContext{}, err
 		}
 		if errors.Is(err, errCompressStaleContext) && policy.Trigger != CompactionTriggerManual {
@@ -189,12 +191,12 @@ func (m ContextManager) foldContext(ctx context.Context, prepared PreparedContex
 	if result.InputTokens >= fold {
 		reason := fmt.Sprintf("summary result remains above fold trigger (%d >= %d)", result.InputTokens, fold)
 		a.recordContextMaintenanceBlocked(a.contextMaintenanceInputHash(result.Messages), policy.Trigger, "summary", reason)
-		a.sess.compaction.stuck = true
 		if policy.Trigger == CompactionTriggerOverflow || result.InputTokens >= hard {
 			return PreparedContext{}, fmt.Errorf("%w: %s", ErrCompactionRequired, reason)
 		}
-		slog.Info("agent: context maintenance paused below hard ceiling", "reason", reason)
+		slog.Info("agent: checkpoint remains above compaction trigger", "reason", reason)
 	}
+	a.resetCompactionFailures()
 	return result, nil
 }
 

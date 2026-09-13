@@ -184,11 +184,10 @@ func (a *Agent) compressVisibleRange(
 	}})
 	prepared, reason, err := a.prepareVisibleCompression(ctx, trigger, plan.fold, instructions)
 	if err != nil {
-		a.emitCompactionAborted(trigger)
-		return tool.CompressResult{}, err
+		return tool.CompressResult{}, a.finishCompactionFailure(ctx, trigger, err)
 	}
 	if reason != "" {
-		a.emitCompactionAborted(trigger)
+		a.emitCompactionState(trigger, "failed", rejectCheckpoint("%s", reason), 0)
 		result.Reason = reason
 		return result, nil
 	}
@@ -199,19 +198,17 @@ func (a *Agent) compressVisibleRange(
 	if err != nil {
 		tele.Error = err.Error()
 		a.emitCompactionTelemetry(tele)
-		a.emitCompactionAborted(trigger)
-		return tool.CompressResult{}, err
+		return tool.CompressResult{}, a.finishCompactionFailure(ctx, trigger, err)
 	}
 	summary, err = a.interceptCompactionComplete(ctx, summary)
 	if err != nil {
 		tele.Error = err.Error()
 		a.emitCompactionTelemetry(tele)
-		a.emitCompactionAborted(trigger)
-		return tool.CompressResult{}, err
+		return tool.CompressResult{}, a.finishCompactionFailure(ctx, trigger, err)
 	}
 
 	projection := buildVisibleCompressionProjection(snap.visible, plan, summary)
-	projectionTokens := a.estimatedPromptTokens(a.providerProjectionMessages(projection))
+	projectionTokens := a.estimatedVisibleRequestTokens(projection)
 	tele.ProjectionTokens = projectionTokens
 	result.Messages = len(plan.fold)
 	result.ProjectionTokens = projectionTokens
@@ -219,7 +216,7 @@ func (a *Agent) compressVisibleRange(
 	if projectionTokens >= result.SourceTokens {
 		result.Reason = "compressed context would not be smaller"
 		a.emitCompactionTelemetry(tele)
-		a.emitCompactionAborted(trigger)
+		a.emitCompactionState(trigger, "failed", rejectCheckpoint("%s", result.Reason), 0)
 		return result, nil
 	}
 
@@ -236,12 +233,11 @@ func (a *Agent) compressVisibleRange(
 			tele.Error = err.Error()
 			a.emitCompactionTelemetry(tele)
 		}
-		a.emitCompactionAborted(trigger)
-		return tool.CompressResult{}, err
+		return tool.CompressResult{}, a.finishCompactionFailure(ctx, trigger, err)
 	}
 	a.emitCompactionTelemetry(tele)
 	a.svc.sink.Emit(event.Event{Kind: event.CompactionDone, Compaction: event.Compaction{
-		Trigger: trigger, Messages: len(plan.fold), Summary: summary,
+		Trigger: trigger, Messages: len(plan.fold), Summary: summary, Status: "succeeded",
 	}})
 	result.Status = "ok"
 	result.Reason = ""
@@ -261,7 +257,7 @@ func (a *Agent) explicitCompressionSnapshotCurrent(snap explicitCompressionSnaps
 }
 
 func (a *Agent) planVisibleCompression(snap explicitCompressionSnapshot, direction string, anchorIndex int, preview string) (visibleCompressionPlan, bool) {
-	sourceTokens := a.estimatedPromptTokens(snap.visible)
+	sourceTokens := a.estimatedVisibleRequestTokens(snap.visible)
 	plan := visibleCompressionPlan{result: tool.CompressResult{
 		Status:           "noop",
 		Direction:        direction,
@@ -392,18 +388,15 @@ func (a *Agent) compactToProjection(ctx context.Context, trigger, instructions s
 	a.sess.compactionRunMu.Lock()
 	defer a.sess.compactionRunMu.Unlock()
 	activeTurn := a.activeTurnCreatedAt.Load()
-	if activeTurn != 0 && a.sess.compaction.lastTurn.Load() == activeTurn && trigger != CompactionTriggerManual {
-		return CompactionNoop, nil
-	}
 	canonical, transcriptVersion := a.sess.conversation.snapshotMessagesVersion()
 	a.sess.compactionMu.Lock()
 	stateSnapshot := a.sess.compactionState
 	startProjectionVersion := a.sess.compactionState.Projection.ProjectionVersion
 	startGeneration := a.sess.compactionState.Generation
 	a.sess.compactionMu.Unlock()
-	msgs := a.visibleInputForFold(stateSnapshot, canonical, transcriptVersion)
+	msgs, fromProjection := a.visibleInputForFold(stateSnapshot, canonical, transcriptVersion)
 	viewInputHash := providerVisibleFingerprint(provider.ModelMessages(msgs))
-	if trigger != CompactionTriggerManual && stateSnapshot.LastReceipt != nil && stateSnapshot.LastReceipt.Status == "applied" && stateSnapshot.LastReceipt.Action == "summary" && stateSnapshot.LastReceipt.InputHash == viewInputHash {
+	if trigger != CompactionTriggerManual && stateSnapshot.LastReceipt != nil && stateSnapshot.LastReceipt.Status == "applied" && stateSnapshot.LastReceipt.Action == "summary" && stateSnapshot.LastReceipt.OutputHash == viewInputHash {
 		return CompactionNoop, nil
 	}
 	head, start, ok := a.planFoldRegion(msgs, force)
@@ -413,7 +406,7 @@ func (a *Agent) compactToProjection(ctx context.Context, trigger, instructions s
 	// The annotation rides the projection, not the canonical transcript: the
 	// original stays whole for resume and rewind.
 	kept, fold, retention, policyKeep := a.partitionFoldForProjection(a.annotateFailureDiagnostics(ctx, msgs[head:start]))
-	if len(fold) == 0 || (!force && !a.foldEconomics(fold)) {
+	if len(fold) == 0 {
 		return CompactionNoop, nil
 	}
 	fold, priorIndex := stripFoldIndexFromDigests(fold)
@@ -421,10 +414,11 @@ func (a *Agent) compactToProjection(ctx context.Context, trigger, instructions s
 		a.canonicalOriginFor(stateSnapshot, canonical, msgs, head))
 	fixedPrefixTokens := a.estimatedPromptTokens(a.providerProjectionMessages(msgs[:head]))
 	if a.effectiveContextWindow() > 0 && fixedPrefixTokens >= a.compactTrigger() {
-		return CompactionNoop, rejectCheckpoint("fixed prefix (%d tokens) already exceeds trigger (%d)", fixedPrefixTokens, a.compactTrigger())
+		err := rejectCheckpoint("fixed prefix (%d tokens) already exceeds trigger (%d)", fixedPrefixTokens, a.compactTrigger())
+		return CompactionNoop, a.finishCompactionFailure(ctx, trigger, err)
 	}
 
-	sourceTokens := a.estimatedPromptTokens(msgs)
+	sourceTokens := a.estimatedVisibleRequestTokens(msgs)
 	a.svc.sink.Emit(event.Event{Kind: event.CompactionStarted, Compaction: event.Compaction{
 		Trigger: trigger, Messages: len(fold), SourceTokens: sourceTokens,
 	}})
@@ -439,53 +433,50 @@ func (a *Agent) compactToProjection(ctx context.Context, trigger, instructions s
 	var err error
 	fold, instructions, err = a.interceptCompactionPrepare(ctx, fold, instructions)
 	if err != nil {
-		a.emitCompactionAborted(trigger)
-		return CompactionNoop, err
+		return CompactionNoop, a.finishCompactionFailure(ctx, trigger, err)
 	}
 	if len(fold) == 0 {
-		a.emitCompactionAborted(trigger)
+		a.emitCompactionState(trigger, "failed", rejectCheckpoint("compaction preparation left no foldable messages"), 0)
 		return CompactionNoop, nil
 	}
 
 	res, tele, err := a.foldOrDegrade(ctx, trigger, mustFree, fold, instructions, sourceTokens)
 	if err != nil {
 		a.emitCompactionTelemetry(tele)
-		a.emitCompactionAborted(trigger)
-		return CompactionNoop, err
+		return CompactionNoop, a.finishCompactionFailure(ctx, trigger, err)
 	}
 	res.Text = a.attachFoldIndex(res.Text, priorIndex, foldIndex)
 	summary, err := a.interceptCompactionComplete(ctx, res.Text)
 	if err != nil {
 		tele.Error = err.Error()
 		a.emitCompactionTelemetry(tele)
-		a.emitCompactionAborted(trigger)
-		return CompactionNoop, err
+		return CompactionNoop, a.finishCompactionFailure(ctx, trigger, err)
 	}
 
-	projMsgs := checkpointProjectionMessages(msgs, head, start, kept, summary)
-	projTokens := a.estimatedPromptTokens(projMsgs)
+	projMsgs, boundary := a.foldedProjection(stateSnapshot, fromProjection, msgs, kept, head, start, summary)
+	candidate := modelVisibleFromProjection(ContextProjection{Messages: projMsgs, CoveredCount: boundary.Covered}, canonical)
+	projTokens := a.estimatedVisibleRequestTokens(candidate)
 	fixedPrefixTokens = a.estimatedPromptTokens(msgs[:head])
 	tele.ProjectionTokens = projTokens
 	tele.UserTurnsKept, tele.UserTurnsDropped = retention.Kept, retention.Dropped
 	a.emitCompactionTelemetry(tele)
 	if err := a.acceptCheckpointCandidate(trigger, force, sourceTokens, projTokens, fixedPrefixTokens); err != nil {
-		a.emitCompactionAborted(trigger)
-		return CompactionNoop, err
+		return CompactionNoop, a.finishCompactionFailure(ctx, trigger, err)
 	}
-	viewOutputHash := providerVisibleFingerprint(provider.ModelMessages(projMsgs))
+	viewOutputHash := providerVisibleFingerprint(provider.ModelMessages(candidate))
 	_, err = a.commitSummaryProjection(summaryProjectionCommit{
-		canonical: canonical, fold: fold, projected: projMsgs, result: res,
+		canonical: canonical, covered: boundary.Covered, fold: fold, projected: projMsgs, result: res,
 		transcriptVersion: transcriptVersion, projectionVersion: startProjectionVersion,
 		generation: startGeneration, activeTurn: activeTurn, trigger: trigger,
 		summary: summary, inputHash: viewInputHash, outputHash: viewOutputHash,
 		sourceTokens: sourceTokens, projectionTokens: projTokens,
 	})
 	if err != nil {
-		a.emitCompactionAborted(trigger)
-		return CompactionNoop, err
+		return CompactionNoop, a.finishCompactionFailure(ctx, trigger, err)
 	}
+	a.resetCompactionFailures()
 	a.svc.sink.Emit(event.Event{Kind: event.CompactionDone, Compaction: event.Compaction{
-		Trigger: trigger, Messages: len(fold), Summary: summary,
+		Trigger: trigger, Messages: len(fold), Summary: summary, Status: "succeeded",
 		SourceTokens: sourceTokens, ProjectionTokens: projTokens,
 		CoverageRequired: tele.CoverageRequired, CoverageMissing: tele.CoverageMissing,
 		CoverageRepaired: tele.CoverageRepaired,
@@ -497,65 +488,52 @@ func (a *Agent) compactToProjection(ctx context.Context, trigger, instructions s
 }
 
 // visibleInputForFold prefers the prior projection + new history over full canonical.
-func (a *Agent) visibleInputForFold(state CompactionState, canonical []provider.Message, transcriptVersion uint64) []provider.Message {
+func (a *Agent) visibleInputForFold(state CompactionState, canonical []provider.Message, transcriptVersion uint64) ([]provider.Message, bool) {
 	if projectionValid(state, canonical, transcriptVersion, a.currentPromptCacheKey(), a.prefixHasher(a.sess.conversation.RewriteVersion())) {
 		if projected := modelVisibleFromProjection(state.Projection, canonical); len(projected) > 0 {
-			return projected
+			return projected, true
 		}
 	}
-	return canonical
+	return canonical, false
 }
 
-func checkpointProjectionMessages(msgs []provider.Message, head, start int, kept []provider.Message, summary string) []provider.Message {
-	projMsgs := make([]provider.Message, 0, head+1+len(kept)+len(msgs)-start)
+func checkpointProjectionMessages(msgs []provider.Message, head int, kept, bodySuffix []provider.Message, summary string) []provider.Message {
+	projMsgs := make([]provider.Message, 0, head+1+len(kept)+len(bodySuffix))
 	projMsgs = append(projMsgs, msgs[:head]...)
 	projMsgs = append(projMsgs, formatSummaryMessage(summary))
 	projMsgs = append(projMsgs, kept...)
-	projMsgs = append(projMsgs, msgs[start:]...)
+	projMsgs = append(projMsgs, bodySuffix...)
 	return provider.ProjectionMessages(projMsgs)
 }
 
-// acceptCheckpointCandidate: ≤50% + smaller for auto; force may exceed 50%
-// only if still below trigger; manual below trigger accepts any savings.
-func (a *Agent) acceptCheckpointCandidate(trigger string, force bool, sourceTokens, candidateTokens, fixedPrefixTokens int) error {
+func (a *Agent) foldedProjection(state CompactionState, projected bool, msgs, kept []provider.Message, head, start int, summary string) ([]provider.Message, foldBoundary) {
+	body := state.Projection.Messages
+	boundary := mapFoldBoundary(start, len(body), state.Projection.CoveredCount, projected)
+	var suffix []provider.Message
+	if projected && boundary.BodySuffixFrom < len(body) {
+		suffix = body[boundary.BodySuffixFrom:]
+	}
+	return checkpointProjectionMessages(msgs, head, kept, suffix, summary), boundary
+}
+
+// acceptCheckpointCandidate refuses only a non-reducing or still-over-trigger
+// result. The 40% construction target is not an economic rejection gate:
+// protected complete units may make a valid checkpoint exceed it.
+func (a *Agent) acceptCheckpointCandidate(trigger string, _ bool, sourceTokens, candidateTokens, _ int) error {
 	if candidateTokens >= sourceTokens {
 		return rejectCheckpoint("candidate would not reduce tokens (%d >= %d)", candidateTokens, sourceTokens)
 	}
 	triggerTokens := a.compactTrigger()
-	ceiling := a.checkpointCeiling()
 	hard := a.hardInputCeiling()
 	manualBelowTrigger := trigger == CompactionTriggerManual && sourceTokens < triggerTokens
 	if manualBelowTrigger {
-		// Directed manual compress: any real savings is acceptable.
 		return nil
 	}
-	if fixedPrefixTokens > ceiling {
-		// Exceptional path: fixed prefix alone already exceeds 50%.
-		savings := sourceTokens - candidateTokens
-		if savings < a.exceptionalMinimumSavings() {
-			return rejectCheckpoint("fixed-prefix exception requires ≥%d token savings, got %d", a.exceptionalMinimumSavings(), savings)
-		}
-		if triggerTokens > 0 && candidateTokens >= triggerTokens {
-			return rejectCheckpoint("candidate %d still at or above trigger %d", candidateTokens, triggerTokens)
-		}
-		if hard > 0 && candidateTokens >= hard {
-			return rejectCheckpoint("candidate %d still at or above physical ceiling %d", candidateTokens, hard)
-		}
-		return nil
-	}
-	if ceiling > 0 && candidateTokens > ceiling {
-		// keep / recent_keep / active-turn protection made the candidate large;
-		// this is not a fixed-prefix exception. Force/overflow may still land
-		// a strictly smaller view below the trigger when the ceiling cannot.
-		if !force {
-			return rejectCheckpoint("candidate %d exceeds checkpoint ceiling %d (protected content too large)", candidateTokens, ceiling)
-		}
-	}
-	if triggerTokens > 0 && candidateTokens >= triggerTokens && !force {
+	if triggerTokens > 0 && candidateTokens >= triggerTokens {
 		return rejectCheckpoint("candidate %d still at or above trigger %d", candidateTokens, triggerTokens)
 	}
-	if force && triggerTokens > 0 && candidateTokens >= triggerTokens {
-		return rejectCheckpoint("forced candidate %d still at or above trigger %d", candidateTokens, triggerTokens)
+	if hard > 0 && candidateTokens >= hard {
+		return rejectCheckpoint("candidate %d still at or above physical ceiling %d", candidateTokens, hard)
 	}
 	return nil
 }
@@ -570,7 +548,13 @@ func (a *Agent) planFoldRegion(msgs []provider.Message, force bool) (head, start
 		return head, start, false
 	}
 	if active := a.activeTurnStart(msgs); active >= head && active < start {
-		start = active
+		closed := closedPrefixEnd(msgs[active+1:])
+		if limit := active + 1 + closed; limit < start {
+			start = limit
+		}
+		if start <= head || (closed == 0 && active == head) {
+			return head, start, false
+		}
 	}
 	return head, start, start > head
 }
@@ -594,9 +578,25 @@ func (a *Agent) partitionFoldForProjection(region []provider.Message) (kept, fol
 
 // runCompactionSummary uses the single local summarizer path for every provider.
 func (a *Agent) runCompactionSummary(ctx context.Context, fold []provider.Message, instructions string) (summary, mode string, usage *provider.Usage, providerReqID string, err error) {
-	summary, usage, err = a.summarizeOnce(ctx, fold, instructions)
-	if err != nil {
-		return "", CompactionModeSummarized, usage, "", err
+	return a.runCompactionSummaryWithPolicy(ctx, fold, instructions, defaultSummaryTimeoutPolicy)
+}
+
+func (a *Agent) runCompactionSummaryWithPolicy(ctx context.Context, fold []provider.Message, instructions string, policy summaryTimeoutPolicy) (summary, mode string, usage *provider.Usage, providerReqID string, err error) {
+	summary, usage, err = a.summarizeWithPolicy(ctx, fold, instructions, policy)
+	if !isRetryableSummaryTimeout(ctx, err) {
+		if err != nil {
+			return "", CompactionModeSummarized, usage, "", err
+		}
+		return summary, CompactionModeSummarized, usage, "", nil
 	}
-	return summary, CompactionModeSummarized, usage, "", nil
+	code, reason, received := compactionFailureDetails(err)
+	a.svc.sink.Emit(event.Event{Kind: event.CompactionProgress, Compaction: event.Compaction{
+		Status: "retrying", ReasonCode: code, Reason: reason, ReceivedChars: received,
+	}})
+	retrySummary, retryUsage, retryErr := a.summarizeWithPolicy(ctx, fold, instructions, policy)
+	usage = mergeCompactionUsage(usage, retryUsage)
+	if retryErr != nil {
+		return "", CompactionModeSummarized, usage, "", retryErr
+	}
+	return retrySummary, CompactionModeSummarized, usage, "", nil
 }

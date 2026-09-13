@@ -10,6 +10,8 @@ export interface ContextBreakdown {
   user: number;
   reply: number;
   output: number;
+  compactAt: number;
+  compactionCount: number;
 }
 
 // One interpreter this machine really has. path is where it was probed, so a

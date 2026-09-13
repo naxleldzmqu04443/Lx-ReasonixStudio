@@ -10,14 +10,12 @@ import (
 	"reasonix/internal/tool"
 )
 
-// The keep budget is a share of the window, not a fixed token count. A user on
-// a large window used to get the same 8192 as one on a small one, so most of
-// their own words fell into the digest no matter how much room there was.
-func TestUserTurnKeepBudgetScalesWithTheWindow(t *testing.T) {
+// The keep budget is a share of the user's compaction threshold.
+func TestUserTurnKeepBudgetScalesWithTheTrigger(t *testing.T) {
 	for _, tc := range []struct{ window, want int }{
-		{20_000, 1_000},
-		{128_000, 6_400},
-		{1_000_000, 50_000},
+		{20_000, 850},
+		{128_000, 5_440},
+		{1_000_000, 42_500},
 	} {
 		a := &Agent{}
 		a.contextWindow = tc.window
@@ -80,15 +78,15 @@ func TestConfiguredCompactionBudgetsAreHonoured(t *testing.T) {
 	a := &Agent{}
 	a.contextWindow = 200_000
 	a.budgets = CompactionBudgets{
-		UserTurnKeepTokens: 40_000, FirstTurnPinTokens: 9_000, CheckpointCeilingRatio: 0.8,
+		UserTurnKeepTokens: 40_000, FirstTurnPinTokens: 9_000,
 	}
 	if got := a.keptUserTurnsBudget(); got != 40_000 {
 		t.Errorf("keep budget = %d, want the configured value", got)
 	}
-	if got := a.checkpointCeiling(); got != 160_000 {
-		t.Errorf("checkpoint ceiling = %d, want 80%% of the window", got)
+	if got := a.checkpointCeiling(); got != 68_000 {
+		t.Errorf("checkpoint ceiling = %d, want 40%% of the trigger", got)
 	}
-	// The first-turn pin still answers to the window guard: it rides the fixed
+	// The first-turn pin still answers to the trigger guard: it rides the fixed
 	// prefix and is paid for on every request of the session.
 	if !a.fixedPinnableUserTurn(provider.Message{Role: provider.RoleUser, Content: shortText(8_000)}) {
 		t.Error("a turn inside the configured pin budget was refused")
@@ -97,7 +95,7 @@ func TestConfiguredCompactionBudgetsAreHonoured(t *testing.T) {
 	huge.contextWindow = 20_000
 	huge.budgets = CompactionBudgets{FirstTurnPinTokens: 1_000_000}
 	if huge.fixedPinnableUserTurn(provider.Message{Role: provider.RoleUser, Content: shortText(40_000)}) {
-		t.Error("the window guard must still bound the pinned first turn")
+		t.Error("the trigger guard must still bound the pinned first turn")
 	}
 }
 
@@ -105,11 +103,11 @@ func TestConfiguredCompactionBudgetsAreHonoured(t *testing.T) {
 func TestUnsetCompactionBudgetsKeepTheDefaults(t *testing.T) {
 	a := &Agent{}
 	a.contextWindow = 200_000
-	if got, want := a.checkpointCeiling(), 100_000; got != want {
-		t.Errorf("checkpoint ceiling = %d, want the default half-window %d", got, want)
+	if got, want := a.checkpointCeiling(), 68_000; got != want {
+		t.Errorf("checkpoint ceiling = %d, want 40%% of the trigger %d", got, want)
 	}
-	if got, want := a.keptUserTurnsBudget(), 10_000; got != want {
-		t.Errorf("keep budget = %d, want the default window share %d", got, want)
+	if got, want := a.keptUserTurnsBudget(), 8_500; got != want {
+		t.Errorf("keep budget = %d, want the default trigger share %d", got, want)
 	}
 }
 

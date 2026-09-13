@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 
 	"reasonix/internal/ablation"
 	"reasonix/internal/event"
@@ -15,24 +14,20 @@ import (
 	"reasonix/internal/tool"
 )
 
-// Compaction is a low-frequency cache-reset point: the prompt grows append-only
-// until compactRatio of the window is crossed, then one content-driven summary
-// checkpoint is installed (stable prefix + one structured digest + recent tail).
-// 50% is only the normal acceptance ceiling — candidates are never padded up to it.
+// Compaction starts at the user's compact_ratio boundary. Every construction
+// budget below is a fraction of that boundary, so changing the threshold scales
+// when a fold runs and how much context it keeps by the same amount.
 const (
-	defaultCompactRatio          = 0.85 // sole automatic maintenance trigger (new configs)
-	checkpointCeilingRatio       = 0.50 // normal auto-checkpoint acceptance ceiling
-	recentTailBudgetRatio        = 0.10 // recent verbatim tail as a fraction of the window
-	minRecentTailTokens          = 32 * 1024
-	maxRecentTailTokens          = 96 * 1024
+	defaultCompactRatio          = 0.85      // sole automatic maintenance trigger (new configs)
+	checkpointCeilingRatio       = 0.40      // post-fold target as a fraction of the trigger
+	recentTailBudgetRatio        = 0.10      // recent verbatim tail as a fraction of the trigger
 	summaryOutputMaxTokens       = 16 * 1024 // max digest output; further clipped by remaining candidate space
-	exceptionalMinSavingsRatio   = 0.25      // when fixed prefix alone exceeds 50%, require at least this savings
 	minRecentKeep                = 2         // never keep fewer recent messages than this
 	minCompactMessages           = 2         // skip compaction below this many compactable messages
 	fallbackTokPerChar           = 0.25      // ~4 chars/token, used before any usage is available to calibrate
 	defaultPinnedFirstUserTokens = 1500      // default ceiling on pinning the first user turn verbatim
-	pinnedFirstUserWindowFrac    = 0.15      // and never pin a first turn worth more than this fraction of the window
-	keptUserTurnsWindowFrac      = 0.05      // default verbatim user-turn budget, as a fraction of the window
+	pinnedFirstUserTriggerFrac   = 0.05      // and never pin beyond the older-user share of the trigger
+	keptUserTurnsTriggerFrac     = 0.05      // older user text retained verbatim as a fraction of the trigger
 	keptUserTurnsFloorTokens     = 1024      // ...with a floor so a small window still holds something
 	protocolReserveTokens        = 256       // provider framing and control fields not represented by message estimates
 )
@@ -48,10 +43,6 @@ const (
 	summaryTagOpen  = "<compaction-summary>"
 	summaryTagClose = "</compaction-summary>"
 )
-
-// summaryTimeout bounds one summarizer call so a stalled stream surfaces a clear
-// failure (then a mechanical fold) instead of hanging compaction indefinitely.
-const summaryTimeout = 90 * time.Second
 
 // summarySystemPrompt asks for a structured resume briefing (facts, goal,
 // decisions, files, commands, errors, next step) under fixed headings.
@@ -108,72 +99,31 @@ func (a *Agent) hardInputCeiling() int {
 	if window <= 0 {
 		return 0
 	}
-	return max(1, window-protocolReserveTokens)
+	// Keep the normal protocol reserve on production-sized windows, while
+	// allowing deliberately tiny test/custom windows to retain usable input
+	// space instead of collapsing their hard ceiling to one token.
+	reserve := min(protocolReserveTokens, max(1, window/20))
+	return max(1, window-reserve)
 }
 
-// recentTailBudget is the content-construction budget for the recent verbatim
-// tail. Production windows use clamp(window×10%, 32K, 96K). Smaller synthetic
-// windows (tests / constrained providers) drop the 32K floor so the tail cannot
-// alone exceed the window.
+// recentTailBudget is exactly 10% of window×compact_ratio. The same setting
+// therefore gives the same retention proportion on small and large windows.
 func (a *Agent) recentTailBudget() int {
-	window := a.effectiveContextWindow()
-	if window <= 0 {
-		return minRecentTailTokens
+	trigger := a.compactTrigger()
+	if trigger <= 0 {
+		return keptUserTurnsFloorTokens
 	}
-	n := int(float64(window) * recentTailBudgetRatio)
-	if window >= minRecentTailTokens*2 {
-		if n < minRecentTailTokens {
-			n = minRecentTailTokens
-		}
-	}
-	if n > maxRecentTailTokens {
-		n = maxRecentTailTokens
-	}
-	if max := window / 2; max > 0 && n > max {
-		n = max
-	}
-	// A tail reaching the trigger leaves nothing to fold: every message is
-	// still held verbatim when the threshold arrives, so maintenance folds
-	// nothing for the rest of the session. The user's threshold wins.
-	if trigger := a.compactTrigger(); trigger > 0 && n > trigger/2 {
-		n = trigger / 2
-	}
-	return max(1, n)
+	return max(1, int(float64(trigger)*recentTailBudgetRatio))
 }
 
-// checkpointCeiling is the auto-checkpoint acceptance upper bound: candidates
-// below it are accepted without padding. The default is half the window; a
-// user who would rather accept a looser fold than pay for another summary
-// raises it.
+// checkpointCeiling is the post-fold target. Candidates are never padded up to
+// it; protected complete units may force the exceptional path below.
 func (a *Agent) checkpointCeiling() int {
-	window := a.effectiveContextWindow()
-	if window <= 0 {
+	trigger := a.compactTrigger()
+	if trigger <= 0 {
 		return 0
 	}
-	ratio := checkpointCeilingRatio
-	if a.budgets.CheckpointCeilingRatio > 0 {
-		ratio = a.budgets.CheckpointCeilingRatio
-	}
-	return max(1, int(float64(window)*ratio))
-}
-
-// exceptionalMinimumSavings is required only when the fixed prefix alone already
-// exceeds the 50% ceiling; otherwise ordinary candidates simply stay under 50%.
-func (a *Agent) exceptionalMinimumSavings() int {
-	window := a.effectiveContextWindow()
-	if window <= 0 {
-		return 0
-	}
-	return max(1, int(float64(window)*exceptionalMinSavingsRatio))
-}
-
-// foldEconomics estimates whether compacting the given region saves enough
-// tokens to justify the summarization API call. It returns false when the
-// region is too small for the savings to outweigh the extra round-trip cost
-// and latency of calling the summarizer.
-func (a *Agent) foldEconomics(region []provider.Message) bool {
-	const minFoldTokens = 100
-	return a.estimatedPromptTokens(region) >= minFoldTokens
+	return max(1, int(float64(trigger)*checkpointCeilingRatio))
 }
 
 // SummarizeFrom keeps the compatibility index contract while installing a
@@ -276,14 +226,33 @@ func (a *Agent) fixedPinnableUserTurn(m provider.Message) bool {
 	if a.budgets.FirstTurnPinTokens > 0 {
 		budget = a.budgets.FirstTurnPinTokens
 	}
-	// The window guard stands whatever the setting: the pinned first turn sits
+	// The trigger guard stands whatever the setting: the pinned first turn sits
 	// in the fixed prefix and is paid for on every request of the session.
-	if window := a.effectiveContextWindow(); window > 0 {
-		if f := int(float64(window) * pinnedFirstUserWindowFrac); f < budget {
+	if trigger := a.compactTrigger(); trigger > 0 {
+		if f := int(float64(trigger) * pinnedFirstUserTriggerFrac); f < budget {
 			budget = f
 		}
 	}
 	return fixedTokenEstimate(m) <= budget
+}
+
+// closedPrefixEnd is the largest prefix in which every tool call has its
+// result. A fold ending anywhere else would split one provider transaction.
+func closedPrefixEnd(msgs []provider.Message) int {
+	open := map[string]bool{}
+	end := 0
+	for i, m := range msgs {
+		if m.Role == provider.RoleTool && m.ToolCallID != "" {
+			delete(open, m.ToolCallID)
+		}
+		for _, call := range m.ToolCalls {
+			open[call.ID] = true
+		}
+		if len(open) == 0 {
+			end = i + 1
+		}
+	}
+	return end
 }
 
 func (a *Agent) keepIndexes(region []provider.Message) ([]bool, userTurnRetention) {
@@ -527,23 +496,20 @@ func charsOfMessages(msgs []provider.Message) int {
 // into a briefing. instructions is optional /compact focus + PreCompact text.
 // Named returns so defer can attach RequestCount and still return usage.
 func (a *Agent) summarize(ctx context.Context, region []provider.Message, instructions string) (summary string, usage *provider.Usage, err error) {
-	ctx, cancel := context.WithTimeout(ctx, summaryTimeout)
-	defer cancel()
-	ctx = provider.WithRequestAttemptCounter(ctx)
+	return a.summarizeWithPolicy(ctx, region, instructions, defaultSummaryTimeoutPolicy)
+}
+
+func (a *Agent) summarizeWithPolicy(parent context.Context, region []provider.Message, instructions string, policy summaryTimeoutPolicy) (summary string, usage *provider.Usage, err error) {
 	sys := summarySystemPrompt
 	if strings.TrimSpace(instructions) != "" {
 		sys += "\n\nAdditional focus for this compaction (prioritize keeping this):\n" + strings.TrimSpace(instructions)
 	}
-	defer func() {
-		usage = provider.UsageWithRequestAttemptCount(ctx, usage)
-		if usage != nil && (usage.TotalTokens > 0 || usage.RequestCount > 0) {
-			a.svc.sink.Emit(event.Event{Kind: event.Usage, ModelRef: a.modelRef, Usage: usage, Pricing: a.svc.pricing, UsageSource: event.UsageSourceCompaction})
-		}
-	}()
-	defer trackPublishedHostStream(ctx, cancel)()
 	maxOut := summaryOutputMaxTokens
 	if a.maxOutputTokens > 0 && a.maxOutputTokens < maxOut {
 		maxOut = a.maxOutputTokens
+	}
+	if target := a.checkpointCeiling(); target > 0 && target < maxOut {
+		maxOut = target
 	}
 	req := provider.Request{
 		Messages: []provider.Message{
@@ -562,23 +528,35 @@ func (a *Agent) summarize(ctx context.Context, region []provider.Message, instru
 	if req.MaxTokens > summaryOutputMaxTokens {
 		req.MaxTokens = summaryOutputMaxTokens
 	}
-	if req.MaxTokens < 256 {
+	if req.MaxTokens < 32 {
 		return "", usage, fmt.Errorf("summary output budget too small (%d tokens)", req.MaxTokens)
 	}
 	if a.svc.prov == nil {
 		return "", usage, fmt.Errorf("summary unavailable")
 	}
+	deadline := newSummaryDeadline(parent, policy)
+	defer deadline.stop()
+	ctx := provider.WithRequestAttemptCounter(deadline.ctx)
+	defer func() {
+		usage = provider.UsageWithRequestAttemptCount(ctx, usage)
+		if usage != nil && (usage.TotalTokens > 0 || usage.RequestCount > 0) {
+			a.svc.sink.Emit(event.Event{Kind: event.Usage, ModelRef: a.modelRef, Usage: usage, Pricing: a.svc.pricing, UsageSource: event.UsageSourceCompaction})
+		}
+	}()
+	defer trackPublishedHostStream(ctx, func() { deadline.cancel(context.Canceled) })()
 	ch, err := a.svc.prov.Stream(ctx, req)
 	if err != nil {
+		if deadline.ctx.Err() != nil {
+			return "", usage, deadline.cause(parent)
+		}
 		return "", usage, err
 	}
 
-	// Unblock on timeout if the stream stalls while open.
 	var b strings.Builder
 	for {
 		select {
-		case <-ctx.Done():
-			return "", usage, ctx.Err()
+		case <-deadline.ctx.Done():
+			return "", usage, deadline.cause(parent)
 		case chunk, ok := <-ch:
 			if !ok {
 				if usage != nil && usage.FinishReason == "length" {
@@ -590,6 +568,7 @@ func (a *Agent) summarize(ctx context.Context, region []provider.Message, instru
 				}
 				return s, usage, nil
 			}
+			deadline.received(chunk.Text, policy.Idle)
 			switch chunk.Type {
 			case provider.ChunkText:
 				b.WriteString(chunk.Text)
@@ -606,9 +585,7 @@ func (a *Agent) summarize(ctx context.Context, region []provider.Message, instru
 	}
 }
 
-// summarizeOnce performs exactly one application-layer summary request.
-// Timeouts, empty results, stream errors, and output truncation all fail once
-// with no second attempt.
+// summarizeOnce performs one application-layer summary request.
 func (a *Agent) summarizeOnce(ctx context.Context, fold []provider.Message, instructions string) (string, *provider.Usage, error) {
 	return a.summarize(ctx, fold, instructions)
 }
@@ -622,7 +599,7 @@ func renderTranscript(msgs []provider.Message) string {
 		}
 		switch m.Role {
 		case provider.RoleUser:
-			fmt.Fprintf(&b, "[user]\n%s\n\n", m.Content)
+			fmt.Fprintf(&b, "[user]\n%s\n\n", messageSearchText(m))
 		case provider.RoleAssistant:
 			if m.Content != "" {
 				fmt.Fprintf(&b, "[assistant]\n%s\n", m.Content)
@@ -637,6 +614,38 @@ func renderTranscript(msgs []provider.Message) string {
 				body = m.RawContent
 			}
 			fmt.Fprintf(&b, "[tool %s result]\n%s\n\n", m.Name, body)
+		case provider.RoleSystem:
+			fmt.Fprintf(&b, "[system]\n%s\n\n", m.Content)
+		}
+	}
+	return b.String()
+}
+
+// renderTranscriptVerbatim is recall output, not summarizer input: it preserves
+// exact tool arguments as well as the canonical full tool body.
+func renderTranscriptVerbatim(msgs []provider.Message) string {
+	var b strings.Builder
+	for _, m := range msgs {
+		if m.LocalOnly {
+			continue
+		}
+		switch m.Role {
+		case provider.RoleUser:
+			fmt.Fprintf(&b, "[user]\n%s\n\n", messageSearchText(m))
+		case provider.RoleAssistant:
+			if m.Content != "" {
+				fmt.Fprintf(&b, "[assistant]\n%s\n", m.Content)
+			}
+			for _, tc := range m.ToolCalls {
+				args := tc.Arguments
+				if args == "" {
+					args = "(no arguments)"
+				}
+				fmt.Fprintf(&b, "[assistant calls %s] %s\n", tc.Name, args)
+			}
+			b.WriteString("\n")
+		case provider.RoleTool:
+			fmt.Fprintf(&b, "[tool %s result]\n%s\n\n", m.Name, messageSearchText(m))
 		case provider.RoleSystem:
 			fmt.Fprintf(&b, "[system]\n%s\n\n", m.Content)
 		}

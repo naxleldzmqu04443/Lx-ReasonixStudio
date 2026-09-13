@@ -26,15 +26,15 @@ func TestCompactTriggerIndependentOfOutputBudget(t *testing.T) {
 	}
 }
 
-func TestRecentTailBudgetClamp(t *testing.T) {
+func TestRecentTailBudgetScalesFromUserThreshold(t *testing.T) {
 	cases := []struct {
 		window int
 		want   int
 	}{
-		{128_000, minRecentTailTokens},   // 10% = 12.8K → clamp to 32K
-		{400_000, 40_000},                // 10% = 40K
-		{1_000_000, maxRecentTailTokens}, // 10% = 100K → clamp to 96K
-		{2_000_000, maxRecentTailTokens}, // still 96K
+		{128_000, 10_880},
+		{400_000, 34_000},
+		{1_000_000, 85_000},
+		{2_000_000, 170_000},
 	}
 	for _, tc := range cases {
 		a := &Agent{agentConfig: agentConfig{contextWindow: tc.window, compactRatio: defaultCompactRatio}}
@@ -44,13 +44,36 @@ func TestRecentTailBudgetClamp(t *testing.T) {
 	}
 }
 
-func TestCheckpointCeilingAndExceptionalSavings(t *testing.T) {
-	a := &Agent{agentConfig: agentConfig{contextWindow: 1_000_000, compactRatio: 0.85}}
-	if got := a.checkpointCeiling(); got != 500_000 {
-		t.Fatalf("checkpointCeiling = %d, want 500000", got)
+func TestCustomRatioScalesAllBudgetsFromTrigger(t *testing.T) {
+	for _, tc := range []struct {
+		window, trigger, tail, user, recall, target int
+	}{
+		{1_000_000, 240_000, 24_000, 12_000, 24_000, 96_000},
+		{30_000, 7_200, 720, 360, 720, 2_880},
+	} {
+		a := &Agent{agentConfig: agentConfig{contextWindow: tc.window, compactRatio: 0.24}}
+		if got := a.compactTrigger(); got != tc.trigger {
+			t.Errorf("window %d trigger = %d, want %d", tc.window, got, tc.trigger)
+		}
+		if got := a.recentTailBudget(); got != tc.tail {
+			t.Errorf("window %d tail = %d, want %d", tc.window, got, tc.tail)
+		}
+		if got := a.keptUserTurnsBudget(); got != tc.user {
+			t.Errorf("window %d user = %d, want %d", tc.window, got, tc.user)
+		}
+		if got := a.recallBudget(); got != tc.recall {
+			t.Errorf("window %d recall = %d, want %d", tc.window, got, tc.recall)
+		}
+		if got := a.checkpointCeiling(); got != tc.target {
+			t.Errorf("window %d target = %d, want %d", tc.window, got, tc.target)
+		}
 	}
-	if got := a.exceptionalMinimumSavings(); got != 250_000 {
-		t.Fatalf("exceptionalMinimumSavings = %d, want 250000", got)
+}
+
+func TestCheckpointTargetScalesFromTrigger(t *testing.T) {
+	a := &Agent{agentConfig: agentConfig{contextWindow: 1_000_000, compactRatio: 0.85}}
+	if got := a.checkpointCeiling(); got != 340_000 {
+		t.Fatalf("checkpointCeiling = %d, want 340000", got)
 	}
 	if got := a.compactTrigger(); got != 850_000 {
 		t.Fatalf("compactTrigger = %d, want 850000", got)
@@ -63,17 +86,17 @@ func TestAcceptCheckpointCandidateRules(t *testing.T) {
 	if err := a.acceptCheckpointCandidate(CompactionTriggerPressure, false, 850_000, 180_000, 50_000); err != nil {
 		t.Fatalf("20%% candidate: %v", err)
 	}
-	// 51% candidate: reject.
-	if err := a.acceptCheckpointCandidate(CompactionTriggerPressure, false, 850_000, 510_000, 50_000); err == nil {
-		t.Fatal("51% candidate should be rejected")
+	// Protected complete units may exceed the 40% target when still below the trigger.
+	if err := a.acceptCheckpointCandidate(CompactionTriggerPressure, false, 850_000, 510_000, 50_000); err != nil {
+		t.Fatalf("protected candidate over target: %v", err)
 	}
-	// Fixed prefix > 50% with enough savings: accept.
+	// A large fixed prefix is not an economic rejection.
 	if err := a.acceptCheckpointCandidate(CompactionTriggerPressure, false, 900_000, 600_000, 520_000); err != nil {
-		t.Fatalf("fixed-prefix exception: %v", err)
+		t.Fatalf("large fixed prefix: %v", err)
 	}
-	// Fixed prefix > 50% without 25% savings: reject.
-	if err := a.acceptCheckpointCandidate(CompactionTriggerPressure, false, 600_000, 550_000, 520_000); err == nil {
-		t.Fatal("fixed-prefix without savings should reject")
+	// A result still above the trigger is rejected for capacity, not economics.
+	if err := a.acceptCheckpointCandidate(CompactionTriggerPressure, false, 900_000, 860_000, 520_000); err == nil {
+		t.Fatal("candidate above trigger should reject")
 	}
 	// Manual below trigger: accept any reduction.
 	if err := a.acceptCheckpointCandidate(CompactionTriggerManual, false, 100_000, 80_000, 10_000); err != nil {
