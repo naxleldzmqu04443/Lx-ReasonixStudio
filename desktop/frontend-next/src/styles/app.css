@@ -1632,10 +1632,14 @@
     animation: shotin .1s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 45ms);
   }
   @keyframes shotin { from { opacity: 0; transform: scale(.94) } to { opacity: 1; transform: none } }
+  .shot[data-preview] { cursor: zoom-in }
   .shot .thumb {
     width: 30px; height: 30px; flex: none; border-radius: 4px; background: var(--overlay);
     background-size: cover; background-position: center;
+    border: 0; padding: 0; cursor: zoom-in;
   }
+  .shot .thumb:hover { border-color: color-mix(in srgb, var(--net) 62%, var(--hair)) }
+  .shot .thumb:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
   .shot .glyph {
     width: 30px; height: 30px; flex: none; border-radius: 4px; display: grid; place-items: center;
     background: color-mix(in srgb, var(--net) 12%, transparent); color: var(--net);

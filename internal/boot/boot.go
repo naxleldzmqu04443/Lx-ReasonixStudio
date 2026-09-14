@@ -1036,6 +1036,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		SubagentDepth:                0,
 		MaxSubagentDepth:             sub.maxDepth,
 		MissingReasoningWarnStateDir: config.MissingReasoningWarnStateDir(),
+		WaitTimeoutHintEnabled:       cfg.DesktopWaitTimeoutHintEnabled(),
 	}, sink)
 
 	var runner agent.Runner = executor

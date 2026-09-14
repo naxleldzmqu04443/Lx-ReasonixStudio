@@ -18,4 +18,7 @@ export const EN_TIMER: Record<string, string> = {
   "启用内置定时器": "Enable built-in timers",
   "允许 AI 创建、查看和停止会话内提醒。关闭后暂停触发和创建，已有定时器会保留。":
     "Allow AI to create, inspect, and stop reminders in a conversation. Turning this off pauses creation and delivery while preserving existing timers.",
+  "优化内置提示词": "Optimize built-in prompt",
+  "启用内置提示词的优化版本。关闭后回到原始内置提示词；中途切换会导致当前会话的前缀缓存失效。":
+    "Use the optimized built-in prompt. Turning it off restores the original prompt; switching mid-session invalidates the current session's prefix cache.",
 };

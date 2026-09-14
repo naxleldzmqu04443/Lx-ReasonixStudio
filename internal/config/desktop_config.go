@@ -25,6 +25,7 @@ type DesktopConfig struct {
 	ImageInputEnabled       *bool             `toml:"image_input_enabled"`        // nil/true enables user images and the built-in view_image tool
 	ShowImageEnabled        *bool             `toml:"show_image_enabled"`         // nil/true exposes the display-only show_image tool
 	BuiltinTimerEnabled     *bool             `toml:"builtin_timer_enabled"`      // nil/true exposes durable AI-created conversation reminders
+	WaitTimeoutHintEnabled  *bool             `toml:"wait_timeout_hint_enabled"`  // nil/true appends the background-job wait hint to the system prompt
 	PreserveViewImages      bool              `toml:"preserve_view_images"`       // deprecated compatibility field; view_image now always archives its input
 	StatusBarStyle          string            `toml:"status_bar_style"`           // icon|text; desktop status bar metric labels
 	StatusBarItems          []string          `toml:"status_bar_items"`           // ordered visible desktop status bar items
@@ -64,6 +65,14 @@ func (c *Config) SetDesktopImageInputEnabled(enabled bool) error {
 func (c *Config) SetDesktopShowImageEnabled(enabled bool) error {
 	c.Desktop.ShowImageEnabled = new(bool)
 	*c.Desktop.ShowImageEnabled = enabled
+	return nil
+}
+
+// SetDesktopWaitTimeoutHintEnabled controls the system-prompt hint that tells
+// the model to bound wait calls with timeout_seconds.
+func (c *Config) SetDesktopWaitTimeoutHintEnabled(enabled bool) error {
+	c.Desktop.WaitTimeoutHintEnabled = new(bool)
+	*c.Desktop.WaitTimeoutHintEnabled = enabled
 	return nil
 }
 

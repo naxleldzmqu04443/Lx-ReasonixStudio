@@ -598,6 +598,7 @@ export function App({ hub }: { hub: HubPort }) {
                   // session path, and until /runtimes reports it the pane still
                   // looks blank — the next history row would take it over.
                   onSessionChanged={reloadPanes}
+                  waitHintEnabled={look.waitTimeoutHintEnabled !== false}
                   pulse={settingsPulse}
                   needsProject={needsProject}
                   // 手输那条逃生口只在侧栏有一份 UI，所以先把栏打开再问。

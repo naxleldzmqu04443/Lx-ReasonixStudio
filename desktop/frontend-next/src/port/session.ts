@@ -111,6 +111,9 @@ export interface JobEntry {
   id: string;
   kind: string;
   label: string;
+  // Complete untruncated source text when the label is a shortened preview
+  // (background bash jobs). Absent for jobs whose label is already complete.
+  fullLabel?: string;
   status: string;
   startedAt: number;
 }

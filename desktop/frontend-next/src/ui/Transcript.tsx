@@ -28,6 +28,8 @@ interface Props {
   // Changes only when the transcript's composition does — see state/session.
   revision: number;
   waiting: Waiting;
+  // Desktop wait-hint switch: with it on, wait cards show their live timing.
+  waitHintEnabled?: boolean;
   scroll: RefObject<HTMLDivElement | null>;
   hidden: boolean;
   onPinned: (v: boolean) => void;
@@ -142,7 +144,7 @@ function estimateBlockHeight(items: Item[]): number {
   return h;
 }
 
-export function Transcript({ items, running, revision, waiting, scroll, hidden, onPinned, jump, onApprove, onAnswer, onSuggest, onForget, onExtInvoke, onExtSubmit, takeovers = {}, checkpoints, onPrepareRewind, onCommitRewind, onUndoRewind, onPrepareFileRevert, onCommitFileRevert, needsProject, onOpenProject, onKeepHere }: Props) {
+export function Transcript({ items, running, revision, waiting, scroll, hidden, onPinned, jump, onApprove, onAnswer, onSuggest, onForget, onExtInvoke, onExtSubmit, takeovers = {}, checkpoints, onPrepareRewind, onCommitRewind, onUndoRewind, onPrepareFileRevert, onCommitFileRevert, needsProject, onOpenProject, onKeepHere, waitHintEnabled }: Props) {
   // A block the selection touches must not leave the DOM. Unmounting the node a
   // selection is anchored to makes the browser remap that selection onto
   // whatever is still mounted — which reads as "I selected up there and the
@@ -483,7 +485,7 @@ export function Transcript({ items, running, revision, waiting, scroll, hidden, 
 
   // Only a message still being written can grow; anything else is final the
   // moment it lands, so the split is exactly one card wide.
-  const rowProps = { onApprove, onAnswer, onForget, onExtInvoke, takeovers, onExtSubmit, onPrepareRewind, onCommitRewind, onUndoRewind, onPrepareFileRevert, onCommitFileRevert };
+  const rowProps = { onApprove, onAnswer, onForget, onExtInvoke, takeovers, onExtSubmit, onPrepareRewind, onCommitRewind, onUndoRewind, onPrepareFileRevert, onCommitFileRevert, waitHintEnabled };
 
   // What you said, and where it sits. Derived from the same blocks the
   // transcript renders, so a mark always knows which block holds it — that is
@@ -595,6 +597,7 @@ interface RowHandlers {
   onUndoRewind: Props["onUndoRewind"];
   onPrepareFileRevert: Props["onPrepareFileRevert"];
   onCommitFileRevert: Props["onCommitFileRevert"];
+  waitHintEnabled?: boolean;
 }
 
 // A streamed token replaces one item and leaves the rest identical, so the rest
@@ -614,6 +617,7 @@ const Row = memo(function Row({
   onUndoRewind,
   onPrepareFileRevert,
   onCommitFileRevert,
+  waitHintEnabled,
 }: RowHandlers & { it: Item; cp?: Checkpoint }) {
   switch (it.t) {
     case "user":
@@ -635,6 +639,7 @@ const Row = memo(function Row({
             children={it.children}
             takeover={it.tool.id ? takeovers[`tool:${it.tool.id}`] : undefined}
             onExtInvoke={onExtInvoke}
+            waitHintEnabled={waitHintEnabled}
             onPrepareFileRevert={onPrepareFileRevert}
             onCommitFileRevert={onCommitFileRevert}
           />

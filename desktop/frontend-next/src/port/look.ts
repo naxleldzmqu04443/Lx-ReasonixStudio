@@ -50,6 +50,9 @@ export interface Appearance {
   completionNotificationsEnabled?: boolean;
   // Enables durable AI-created conversation reminders. Missing means on.
   builtinTimerEnabled?: boolean;
+  // Adds the background-job wait hint to the system prompt, so the AI bounds its
+  // wait calls instead of blocking on a hung job. Missing means on.
+  waitTimeoutHintEnabled?: boolean;
   wallpaper?: Wallpaper;
 }
 

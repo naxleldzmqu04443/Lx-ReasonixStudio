@@ -72,6 +72,9 @@ func renderDesktopSection(b *strings.Builder, c *Config) {
 	if c.Desktop.BuiltinTimerEnabled != nil {
 		fmt.Fprintf(b, "builtin_timer_enabled = %t   # desktop: durable AI-created conversation reminders\n", c.DesktopBuiltinTimerEnabled())
 	}
+	if c.Desktop.WaitTimeoutHintEnabled != nil {
+		fmt.Fprintf(b, "wait_timeout_hint_enabled = %t   # desktop: system-prompt hint to bound wait calls with timeout_seconds\n", c.DesktopWaitTimeoutHintEnabled())
+	}
 	if width := c.DesktopConversationWidth(); width == "full" {
 		fmt.Fprintf(b, "conversation_width = %q   # desktop: standard|full transcript width; empty = standard\n", width)
 	}

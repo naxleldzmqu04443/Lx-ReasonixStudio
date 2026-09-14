@@ -42,7 +42,7 @@ function JobRow({ job }: { job: JobEntry }) {
         <span className="rt">{running ? elapsed : job.status}</span>
       </div>
       <div className="job-popover" role="dialog" data-place={popover?.place} style={popover ? { left: popover.left, top: popover.top } : undefined}>
-        <div className="timer-pop-title">{job.label || job.id}</div>
+        <div className="timer-pop-title">{job.fullLabel || job.label || job.id}</div>
         <div className="timer-pop-grid">
           <span>{t("任务 ID")}</span><b>{job.id}</b>
           <span>{t("类型")}</span><b>{job.kind}</b>

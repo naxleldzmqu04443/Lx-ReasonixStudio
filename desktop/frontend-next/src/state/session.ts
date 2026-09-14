@@ -346,8 +346,10 @@ function apply(s: SessionState, ev: SessionEvent): SessionState {
       return { ...s, items: sealSay(s.items) };
 
     case "tool_dispatch":
+      // The wait card's live timing reads the start off the card itself; the
+      // wire carries no timestamps, so the client stamps one here.
       return ev.tool
-        ? { ...s, doing: ev.tool.name, items: foldTool(s.items, ev.tool, true) }
+        ? { ...s, doing: ev.tool.name, items: foldTool(s.items, ev.tool.startedAt ? ev.tool : { ...ev.tool, startedAt: Date.now() }, true) }
         : s;
 
     case "tool_progress":

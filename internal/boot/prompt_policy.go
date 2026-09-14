@@ -12,6 +12,16 @@ var corePolicies = []string{
 	config.LanguagePolicy,
 }
 
+// appendBackgroundJobWaitPolicy adds the optional background-job wait contract
+// to the cache-stable prefix. It is left out only when the desktop switch says
+// so, so a session that never touches the switch keeps one stable prefix.
+func appendBackgroundJobWaitPolicy(prompt string, enabled bool) string {
+	if enabled {
+		prompt += "\n\n" + config.BackgroundJobWaitPolicy
+	}
+	return prompt
+}
+
 func appendCorePolicies(prompt string) string {
 	for _, policy := range corePolicies {
 		prompt += "\n\n" + policy

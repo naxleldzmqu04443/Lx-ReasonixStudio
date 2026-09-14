@@ -8,7 +8,7 @@ import { useIme } from "./ime";
 import { countLines, pasteIsLong, planTone, planVerb } from "./intake";
 import { useIntake } from "./useIntake";
 import type { Dropped } from "./filedrop";
-import { useImageQuoteInbox } from "./ImagePreview";
+import { useImagePreview, useImageQuoteInbox } from "./ImagePreview";
 
 // 从紧到松排，和闸门环的缺口一个方向。「不打扰」在内核是 permission.Deny：
 // 它比「询问」更严，不是更松 —— 排在询问前面才不会被读反。
@@ -99,6 +99,7 @@ export function Composer({ port, status, running, resized, imageInputEnabled, on
   const [caret, setCaret] = useState(0);
   const [shots, setShots] = useState<Chip[]>([]);
   const quoteInbox = useImageQuoteInbox();
+  const openPreview = useImagePreview();
   const picker = useRef<HTMLInputElement>(null);
   const [models, setModels] = useState<ModelEntry[]>([]);
   const [switching, setSwitching] = useState(false);
@@ -346,15 +347,28 @@ export function Composer({ port, status, running, resized, imageInputEnabled, on
       {shots.length > 0 && (
         <ul className="shots">
           {shots.map((c, i) => (
-            <li className="shot" key={c.id} style={{ "--i": i } as React.CSSProperties}>
+            <li
+              className="shot"
+              key={c.id}
+              style={{ "--i": i } as React.CSSProperties}
+              data-preview={c.k === "image" && c.a.image !== false ? "" : undefined}
+              title={c.k === "image" && c.a.image !== false ? t("预览 {name}", { name: c.a.path.split("/").pop() || t("图片") }) : undefined}
+              onClick={c.k === "image" && c.a.image !== false ? () => openPreview?.({ path: c.a.path, title: c.a.path.split("/").pop() || t("图片") }) : undefined}
+            >
               {c.k === "image" ? (
                 <>
                   {c.a.image === false ? (
                     <span className="glyph" aria-hidden="true">{kindOf(c.a.path)}</span>
                   ) : (
-                    <span
+                    <button
+                      type="button"
                       className="thumb"
-                      aria-hidden="true"
+                      title={t("预览图片")}
+                      aria-label={t("预览图片")}
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        openPreview?.({ path: c.a.path, title: c.a.path.split("/").pop() || t("图片") });
+                      }}
                       style={c.url ? { backgroundImage: `url(${c.url})` } : undefined}
                     />
                   )}
@@ -383,7 +397,10 @@ export function Composer({ port, status, running, resized, imageInputEnabled, on
               <button
                 className="x"
                 aria-label={t("移除")}
-                onClick={() => discard(c)}
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  discard(c);
+                }}
               >
                 ×
               </button>

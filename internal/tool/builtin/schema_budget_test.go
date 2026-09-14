@@ -13,9 +13,10 @@ import (
 // rather than a preset so allow-list edits do not move the ceiling.
 
 // view_image adds model-side inspection and show_image adds deliberately
-// constrained user-side presentation; 6000 leaves only a small guard margin
-// above the measured inventory after both image contracts.
-const builtinSchemaTokenBudget = 6000
+// constrained user-side presentation. Recall was rewritten with a search
+// surface and the schedule_create/delete/list reminders were added, so the
+// measured inventory grew; 6400 keeps the same guard margin above it.
+const builtinSchemaTokenBudget = 6400
 
 func TestBuiltinSchemaSurfaceStaysWithinBudget(t *testing.T) {
 	r := tool.NewRegistry()

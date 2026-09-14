@@ -635,6 +635,17 @@ export function Settings({ port, status, theme, onTheme, contrast, onContrast, w
                   onClick={() => onLook({ ...look, builtinTimerEnabled: look.builtinTimerEnabled === false })}
                 />
               </div>
+              <div className="lrow">
+                <span className="tx">
+                  <span className="lb">{t("优化内置提示词")}</span>
+                  <span className="ds">{t("启用内置提示词的优化版本。关闭后回到原始内置提示词；中途切换会导致当前会话的前缀缓存失效。")}</span>
+                </span>
+                <Switch
+                  on={look.waitTimeoutHintEnabled !== false}
+                  label={t("优化内置提示词")}
+                  onClick={() => onLook({ ...look, waitTimeoutHintEnabled: look.waitTimeoutHintEnabled === false })}
+                />
+              </div>
               <CompactionRatio port={port} onChanged={onChanged} />
             </Group>
           )}

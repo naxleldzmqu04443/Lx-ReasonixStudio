@@ -53,6 +53,8 @@ interface Props {
   onReport: (id: string, report: PaneReport) => void;
   onDraft: (id: string, hasText: boolean) => void;
   imageInputEnabled: boolean;
+  // Desktop wait-hint switch: with it on, wait cards time themselves live.
+  waitHintEnabled?: boolean;
   // Off-screen panes stay mounted — their stream, transcript and scroll
   // position are exactly what a tab switch must not throw away.
   visible: boolean;
@@ -69,7 +71,7 @@ interface Props {
   onKeepHere: () => void;
 }
 
-function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, onReport, onDraft, imageInputEnabled, onSessionChanged, pulse, onSettings, needsProject, onOpenProject, onKeepHere }: Props) {
+function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, onReport, onDraft, imageInputEnabled, waitHintEnabled, onSessionChanged, pulse, onSettings, needsProject, onOpenProject, onKeepHere }: Props) {
   const [s, dispatch] = useReducer(reduce, initialState);
   const [traj, trajDispatch] = useReducer(reduceTraj, initialTraj);
   const [status, setStatus] = useState<SessionStatus | null>(null);
@@ -501,6 +503,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
         onForget={onForget}
         onExtInvoke={onExtInvoke}
         onExtSubmit={onExtSubmit}
+        waitHintEnabled={waitHintEnabled}
         checkpoints={paired}
         onPrepareRewind={onPrepareRewind}
         onCommitRewind={onCommitRewind}

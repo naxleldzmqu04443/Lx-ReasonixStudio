@@ -43,6 +43,7 @@ func (a *Agent) toolCallContext(ctx context.Context, plan *toolCallPlan) context
 	if a.svc.jobs != nil {
 		cctx = jobs.WithManager(cctx, a.svc.jobs)
 	}
+	cctx = tool.WithWaitTimeoutHint(cctx, a.agentConfig.waitTimeoutHintEnabled)
 	if a.svc.sandboxEscape != nil {
 		cctx = sandbox.WithEscapeApprover(cctx, a.svc.sandboxEscape)
 	}

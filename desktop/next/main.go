@@ -73,6 +73,7 @@ var apiPaths = map[string]bool{
 	"/themes": true, "/extensions": true, "/plugins": true, "/surfaces": true,
 	"/welcome": true, "/appearance": true, "/compaction-ratio": true,
 	"/permissions": true, "/sandbox": true, "/storage": true, "/usage": true,
+	"/schedules": true,
 }
 
 // A sub-path belongs to the resource it hangs off: /mcp/reconnect is the same
@@ -80,7 +81,7 @@ var apiPaths = map[string]bool{
 // endpoint from silently answering with index.html instead of JSON — and
 // TestEveryPathTheFrontendCallsIsRouted is what keeps this list honest, because
 // the comment alone did not.
-var apiPrefixes = []string{"/mcp/", "/skills/", "/inbox/", "/account/", "/hooks/", "/memory/", "/network/", "/providers/", "/rewind/", "/extensions/", "/themes/", "/plugins/", "/appearance/", "/storage/"}
+var apiPrefixes = []string{"/mcp/", "/skills/", "/inbox/", "/account/", "/hooks/", "/memory/", "/network/", "/providers/", "/rewind/", "/extensions/", "/themes/", "/plugins/", "/appearance/", "/storage/", "/schedules/"}
 
 // splitRuntimePath separates a pane's address from the route it is asking for:
 // /rt/r2/status is runtime r2 asking for /status. An unprefixed path belongs to
@@ -133,6 +134,13 @@ func main() {
 
 func run() error {
 	ctx := context.Background()
+	// Clicking a Studio notification starts this executable through go-toast's
+	// COM activation path (command line carries -Embedding). The real Studio is
+	// already running; hand its window focus and exit instead of booting a
+	// second instance.
+	if toastActivationFocus() {
+		return nil
+	}
 	// Establish the taskbar identity before Wails creates its first window. The
 	// standalone PowerShell-hosted image viewer applies the same Studio-only ID,
 	// so Windows groups it under this black icon without borrowing the blue icon
@@ -226,6 +234,9 @@ func run() error {
 		Bind:                     []any{shell},
 		DragAndDrop:              dragAndDrop(),
 		OnStartup: func(ctx context.Context) {
+			// A toast click while Studio is alive reaches go-toast's activation
+			// callback in this process; bring the window forward there too.
+			notify.SetActivationHandler(func() { _ = bringMainWindowToFront() })
 			shell.mu.Lock()
 			shell.ctx = ctx
 			shell.mu.Unlock()

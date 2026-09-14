@@ -59,11 +59,28 @@ const DefaultTeardownGrace = 15 * time.Second
 
 // View is a read-only snapshot of a job for the status bar.
 type View struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	Label     string `json:"label"`
-	Status    string `json:"status"`
-	StartedAt int64  `json:"startedAt"` // unix milliseconds
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Label      string `json:"label"`
+	FullLabel  string `json:"fullLabel,omitempty"`
+	Status     string `json:"status"`
+	StartedAt  int64  `json:"startedAt"` // unix milliseconds
+}
+
+// JobOption adjusts a job at creation time. Options are pure additions: no
+// existing call site changes, and callers that do not pass any keep exactly
+// the behaviour they have today.
+type JobOption func(*jobOptions)
+
+type jobOptions struct {
+	fullLabel string
+}
+
+// WithFullLabel attaches the complete display text for a job whose short
+// label is a truncated preview. The short label still rides in Label for the
+// list/status-bar surfaces; surfaces that need the full text read FullLabel.
+func WithFullLabel(s string) JobOption {
+	return func(o *jobOptions) { o.fullLabel = s }
 }
 
 // Result is one job's terminal (or current) state returned by Wait.
@@ -118,10 +135,11 @@ func (h SessionTeardown) DoneChannels() []<-chan struct{} {
 // terminal fields; the run goroutine writes them, readers (Output/Wait/snapshots)
 // take the same lock.
 type Job struct {
-	ID        string
-	Kind      string // "bash" | "task"
-	Label     string
-	SessionID string
+	ID         string
+	Kind       string // "bash" | "task"
+	Label      string
+	fullLabel  string
+	SessionID  string
 
 	mu          sync.Mutex
 	tail        []byte
@@ -409,7 +427,7 @@ func (m *Manager) startInvalid(parentSession, kind, label string, validationErr 
 
 // StartForSession launches a job owned by parentSession. Session-scoped readers
 // only see jobs whose owner matches the active session.
-func (m *Manager) StartForSession(parentSession, kind, label string, run func(ctx context.Context, out io.Writer) (string, error)) *Job {
+func (m *Manager) StartForSession(parentSession, kind, label string, run func(ctx context.Context, out io.Writer) (string, error), opts ...JobOption) *Job {
 	parentSession = strings.TrimSpace(parentSession)
 	kind = strings.TrimSpace(kind)
 	if err := validatePathSegment(parentSession, "parentSession"); err != nil {
@@ -417,6 +435,12 @@ func (m *Manager) StartForSession(parentSession, kind, label string, run func(ct
 	}
 	if err := validatePathSegment(kind, "kind"); err != nil {
 		return m.startInvalid(parentSession, kind, label, err)
+	}
+	var o jobOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&o)
+		}
 	}
 	m.mu.Lock()
 	m.seq++
@@ -428,6 +452,7 @@ func (m *Manager) StartForSession(parentSession, kind, label string, run func(ct
 		ID:               id,
 		Kind:             kind,
 		Label:            label,
+		fullLabel:        o.fullLabel,
 		SessionID:        parentSession,
 		status:           Running,
 		startedAt:        startedAt,
@@ -1091,7 +1116,7 @@ func (m *Manager) RunningForSession(parentSession string) []View {
 		// runtime idle early. The public view remains "running" while a stop is
 		// in flight; clients may render a local "stopping" state after they
 		// request cancellation.
-		out = append(out, View{ID: j.ID, Kind: j.Kind, Label: j.Label, Status: string(Running), StartedAt: j.startedAt})
+		out = append(out, View{ID: j.ID, Kind: j.Kind, Label: j.Label, FullLabel: j.fullLabel, Status: string(Running), StartedAt: j.startedAt})
 		j.mu.Unlock()
 	}
 	return out

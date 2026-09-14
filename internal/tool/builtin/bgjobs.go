@@ -178,6 +178,11 @@ func (waitJob) Execute(ctx context.Context, args json.RawMessage) (string, error
 			return "", fmt.Errorf("invalid args: %w", err)
 		}
 	}
+	// The desktop hint switch defaults a missing timeout_seconds to 2 minutes;
+	// without it the legacy wait-until-finished behavior is preserved exactly.
+	if p.TimeoutSeconds <= 0 && tool.WaitTimeoutHintEnabled(ctx) {
+		p.TimeoutSeconds = 120
+	}
 	jm, ok := jobs.FromContext(ctx)
 	if !ok {
 		return "", fmt.Errorf("background jobs are not available in this context")

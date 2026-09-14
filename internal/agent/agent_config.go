@@ -33,6 +33,9 @@ type agentConfig struct {
 	recentKeep    int
 	archiveDir    string
 	budgets       CompactionBudgets
+	// waitTimeoutHintEnabled mirrors the desktop wait-hint switch; stable for
+	// the agent's lifetime so tool-call contexts stamp consistently.
+	waitTimeoutHintEnabled bool
 }
 
 // CompactionBudgets are the fold's explicit verbatim-retention overrides.

@@ -947,6 +947,12 @@ type Options struct {
 	StrictAlternatingRoles bool   // merge adjacent user turns for strict providers at request time
 	ContextEditing         string // deprecated; native provider editing was removed
 
+	// WaitTimeoutHintEnabled mirrors the desktop hint switch: when true, the
+	// wait tool defaults a missing timeout_seconds to 120 (2 minutes) instead
+	// of waiting forever. False (or unstamped contexts) preserve the original
+	// wait-until-finished behavior exactly.
+	WaitTimeoutHintEnabled bool
+
 	// Hooks fires PreToolUse / PostToolUse shell hooks around tool calls. nil
 	// disables hook firing.
 	Hooks ToolHooks
@@ -1125,6 +1131,7 @@ func New(prov provider.Provider, tools *tool.Registry, session *Session, opts Op
 			recentKeep:         opts.RecentKeep,
 			budgets:            opts.CompactionBudgets,
 			archiveDir:         opts.ArchiveDir,
+			waitTimeoutHintEnabled: opts.WaitTimeoutHintEnabled,
 		},
 		sess: sessionRuntime{
 			conversation: session,

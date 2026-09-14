@@ -81,6 +81,7 @@ func buildPromptAssembly(ctx context.Context, opts Options, cfg *config.Config, 
 		}
 	}
 	sysPrompt = appendOfflineEnvironmentNote(sysPrompt, cfg.Environment.Offline)
+	sysPrompt = appendBackgroundJobWaitPolicy(sysPrompt, cfg.DesktopWaitTimeoutHintEnabled())
 
 	// Memory folds in exactly here, once, becoming part of the durable prefix,
 	// so it costs nothing per turn. Mid-session changes ride the controller's

@@ -21,6 +21,50 @@ import { ShowImageThumbnail, ViewImageLink } from "../ImagePreview";
 // 唯一的状态跃迁，别用 0ms 换掉它". 90ms out, then the settled text.
 const SWAP = 90;
 
+// wait durations in the card's own words: "45s" under a minute, "1m 15s"
+// above - the same bound the prompt's wait policy names.
+const duration = (ms: number) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;
+};
+
+// Owned by the desktop wait-hint switch. While a wait call runs it counts up
+// and down the bound (the model's timeout_seconds, or the default 2 minutes)
+// once settled it keeps the total. Off, the card shows nothing extra.
+function WaitHint({ tool, running }: { tool: Tool; running: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  const last = useRef(now);
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => {
+      last.current = Date.now();
+      setNow(last.current);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [running]);
+  if (running) {
+    const budget = (() => {
+      if (!tool.args) return 120_000;
+      try {
+        const v = JSON.parse(tool.args) as { timeout_seconds?: unknown };
+        return typeof v.timeout_seconds === "number" && v.timeout_seconds > 0 ? v.timeout_seconds * 1000 : 120_000;
+      } catch {
+        return 120_000;
+      }
+    })();
+    const elapsed = tool.startedAt ? now - tool.startedAt : 0;
+    const left = Math.max(0, budget - elapsed);
+    return (
+      <span className="tag" title={t("wait 正在等待，超时上限取自参数或默认 2 分钟")}>
+        {t("已等待 {elapsed} · 预计剩余 {left}", { elapsed: duration(elapsed), left: duration(left) })}
+      </span>
+    );
+  }
+  return tool.startedAt ? (
+    <span className="tag" title={t("wait 总耗时")}>{t("共 {duration}", { duration: duration(last.current - tool.startedAt) })}</span>
+  ) : null;
+}
+
 function useSettling(running: boolean): { pop: boolean; swap: boolean } {
   const [pop, setPop] = useState(false);
   const [swap, setSwap] = useState(false);
@@ -70,10 +114,13 @@ function CardArg({ raw, streaming, chars }: { raw?: string; streaming?: boolean;
 }
 
 export function ToolCard({
-  tool, running, children = [], takeover, onExtInvoke, onPrepareFileRevert, onCommitFileRevert,
+  tool, running, children = [], takeover, onExtInvoke, onPrepareFileRevert, onCommitFileRevert, waitHintEnabled = false,
 }: {
   tool: Tool;
   running: boolean;
+  // The desktop "optimize built-in prompt" switch gates the wait card's live
+  // timing; off keeps the pre-switch surface exactly as it was.
+  waitHintEnabled?: boolean;
   children?: Tool[];
   // Reverting the file this call wrote. Optional: a card drawn outside a live
   // pane (history, a fixture) has nothing to revert against.
@@ -135,6 +182,7 @@ export function ToolCard({
           <span className="tag" title={tagHint(tool)}>{tagFor(tool)}</span>
           {arg}
           {bad && <span className="fail">{badLabel}</span>}
+          {tool.name === "wait" && waitHintEnabled ? <WaitHint tool={tool} running={running} /> : null}
           <Cost tools={[tool]} />
         </div>
         <div className="out">

@@ -313,13 +313,19 @@
   },
   {
     "Name": "recall",
-    "Description": "Bring a folded part of this conversation back, addressed by the #n positions listed under \"Folded work index\" in a compaction summary. Re-run a read or a search instead when the file or the code is what you want — a current copy beats a folded one. Recall is for what you cannot re-derive: what the user said in their own words, and the output of work you should not repeat. Each compaction grants a fresh budget; a request past it is refused whole, not truncated.",
+    "Description": "Bring folded conversation back: read #n positions from the folded-work index, or search the whole folded region by query. Prefer re-reading a file over recalling it. One budget per compaction covers both operations.",
     "ReadOnly": true,
     "Schema": {
       "additionalProperties": false,
       "properties": {
+        "limit": {
+          "description": "Search hits (default 8).",
+          "maximum": 20,
+          "minimum": 1,
+          "type": "integer"
+        },
         "positions": {
-          "description": "The #n addresses from a folded-work index line, without the '#'.",
+          "description": "Read these #n addresses, without the '#'.",
           "items": {
             "minimum": 0,
             "type": "integer"
@@ -327,11 +333,72 @@
           "maxItems": 8,
           "minItems": 1,
           "type": "array"
+        },
+        "query": {
+          "description": "Search folded user, assistant, tool input, and tool output text.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "Name": "schedule_create",
+    "Description": "Create one durable reminder for this conversation. Use after_seconds for relative requests such as 'in 3 minutes', at for an exact RFC3339 time, or every_seconds for a repeating reminder (minimum 300 seconds). The reminder is delivered only when the current turn is idle, so it never interrupts tools or an approval prompt.",
+    "ReadOnly": false,
+    "Schema": {
+      "additionalProperties": false,
+      "properties": {
+        "after_seconds": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "at": {
+          "description": "Exact future time in RFC3339 form, including timezone.",
+          "type": "string"
+        },
+        "every_seconds": {
+          "minimum": 300,
+          "type": "integer"
+        },
+        "prompt": {
+          "description": "What to remind the user about.",
+          "minLength": 1,
+          "type": "string"
         }
       },
       "required": [
-        "positions"
+        "prompt"
       ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "schedule_delete",
+    "Description": "Stop one reminder by id, or stop every reminder in this conversation with all=true.",
+    "ReadOnly": false,
+    "Schema": {
+      "additionalProperties": false,
+      "properties": {
+        "all": {
+          "description": "Stop all active reminders.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Timer id returned by schedule_create or schedule_list.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "Name": "schedule_list",
+    "Description": "List active reminders for this conversation, including their ids and next trigger times.",
+    "ReadOnly": true,
+    "Schema": {
+      "additionalProperties": false,
+      "properties": {},
       "type": "object"
     }
   },

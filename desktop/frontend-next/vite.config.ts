@@ -23,6 +23,7 @@ const ROUTES = [
   "/fork", "/summarize", "/forget", "/bypass", "/auto-approve-tools",
   "/permissions", "/sandbox", "/context", "/storage",
   "/slash", "/workspaces", "/welcome", "/usage",
+  "/schedules",
 ];
 
 // REASONIX_SERVE points at a running `reasonix serve`; without it the app boots

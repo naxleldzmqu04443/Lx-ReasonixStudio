@@ -477,6 +477,13 @@ func (c *Config) DesktopBuiltinTimerEnabled() bool {
 	return c == nil || c.Desktop.BuiltinTimerEnabled == nil || *c.Desktop.BuiltinTimerEnabled
 }
 
+// DesktopWaitTimeoutHintEnabled defaults on: the hint only changes how the model
+// is told to call wait, and without it a session can block on a hung background
+// job until the job is killed by hand.
+func (c *Config) DesktopWaitTimeoutHintEnabled() bool {
+	return c == nil || c.Desktop.WaitTimeoutHintEnabled == nil || *c.Desktop.WaitTimeoutHintEnabled
+}
+
 // DesktopConversationWidth returns the normalized desktop conversation width.
 // Unknown and missing values fall back to standard for backward compatibility.
 func (c *Config) DesktopConversationWidth() string {
@@ -1768,6 +1775,12 @@ const LanguagePolicy = `Reply in the same language the user is using in their mo
 	`if they write in Chinese answer in Chinese, in English answer in English, and switch ` +
 	`whenever they switch. Let this also guide the language you think in. Always keep code, ` +
 	`identifiers, file paths, shell commands, and technical terms in their original form — never translate them.`
+
+// BackgroundJobWaitPolicy is the optional block that tells the model to bound
+// its wait calls. It lives apart from DefaultSystemPrompt so the desktop switch
+// can leave it out without rewriting the base prompt, and it is static text so
+// the cache-stable prefix never changes per turn.
+const BackgroundJobWaitPolicy = `Block until a specified timeout elapses or the background jobs finish, then return each job's status and final output/answer. Use to collect the result of a task(run_in_background) or bash(run_in_background) before continuing. Omit job_ids to wait for every running job. Omit timeout_seconds to default it to 2 minutes; for long-running jobs, prefer a shorter timeout and wait in segments. On timeout the call returns current progress — wait again, read more with bash_output, or stop a stuck job with kill_shell.`
 
 // Default returns the built-in default configuration.
 func Default() *Config {
