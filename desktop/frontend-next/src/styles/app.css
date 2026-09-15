@@ -819,7 +819,7 @@
      宿主高度为零、sticky 在滚动容器顶部，所以它既不占布局宽度也不跟着内容滚。
      命中框是整条轨道那么宽的固定块，会动的只有里面那条线 —— 让刻度自己在
      hover 时挪位置，指针一脱离就掉 hover、线挪回去、再进 hover，来回抖。 */
-  .railhost { position: sticky; top: 0; height: 0; z-index: 4; pointer-events: none }
+  .railhost { position: sticky; top: 0; height: 0; z-index: 95; pointer-events: none }
   /* 转录不画原生滚动条：视窗框和滚动条的滑块说的是同一件事（你在哪），
      并排出现就是两条一模一样的东西。留下能被标记的那一条。 */
   #flowScroll { scrollbar-width: none }
@@ -853,14 +853,15 @@
     transition: opacity .16s, background-color .16s, transform .16s var(--ease-out);
   }
   .srail-m:focus-visible > i { outline: 2px solid var(--focus); outline-offset: 3px }
-  .srail-m[data-close] > i { opacity: .9; transform: scaleX(1.35) }
-  .srail-m[data-on] > i { opacity: 1; background: var(--accent); transform: scaleX(2.1) scaleY(1.25) }
-  /* 平时几乎不存在：指针靠近这一侧才浮出来 */
-  .pane:hover .srail-m > i { opacity: .68 }
-  .srail:hover ~ .srail-peek, .srail:hover .srail-m > i { opacity: 1 }
+  /* 放大量（山峰/高亮）全部由 Rail.tsx 内联 transform 计算：内联会覆盖这里的
+     transform，两处各写一半必然打架；这里只留颜色和透明度。 */
+  .srail-m[data-on] > i { opacity: 1; background: var(--accent) }
+  /* 透明度由 Rail.tsx 内联逐条插值：默认 0.3，靠近指针渐实，点亮恒为 1。
+     旧的“进栏全体变实”会被内联覆盖，删掉；peek 的浮出保留。 */
+  .srail:hover ~ .srail-peek { opacity: 1 }
 
   .srail-peek {
-    position: absolute; right: 48px; z-index: 5; width: 300px; padding: 9px 11px;
+    position: absolute; right: 72px; z-index: 5; width: 300px; padding: 9px 11px;
     border: 1px solid var(--border); border-radius: var(--r-md); background: var(--float);
     box-shadow: var(--shadow-float); pointer-events: none; transform: translateY(-50%);
     animation: peekin .16s var(--ease-out) both;
@@ -879,7 +880,7 @@
     100% { background: transparent }
   }
 
-  .flow { margin-top: auto; margin-inline: auto; width: 100%; max-width: var(--doc); padding: 8px 18px 14px }
+  .flow { margin-top: auto; margin-inline: auto; width: 100%; max-width: var(--doc); padding: 8px 38px 14px 18px }
   /* 长会话里排版成本是按卡片数线性涨的，而屏外的那几百张没人看。让浏览器
      跳过它们的排版与绘制；记住的高度让滚动条不跳，查找仍能命中并展开。
      最后一张排除在外：正在写的那张高度每帧在变。 */

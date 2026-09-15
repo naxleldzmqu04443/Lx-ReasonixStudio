@@ -52,7 +52,12 @@ func (a *App) beginClose(ctx context.Context) (prevent bool) {
 
 func (a *App) showWindow() {
 	if ctx := a.context(); ctx != nil {
-		runtime.WindowUnminimise(ctx)
+		// Unminimise 以 SW_RESTORE 实现，而 SW_RESTORE 对"最大化"窗口的语义是
+		// 还原到原始尺寸：关闭到托盘时窗口只是隐藏、并没有最小化，这里若无条件
+		// 调用，就把全屏/最大化打回了普通窗口。只在真最小化时才还原。
+		if runtime.WindowIsMinimised(ctx) {
+			runtime.WindowUnminimise(ctx)
+		}
 		runtime.WindowShow(ctx)
 		runtime.WindowSetAlwaysOnTop(ctx, true)
 		runtime.WindowSetAlwaysOnTop(ctx, false)

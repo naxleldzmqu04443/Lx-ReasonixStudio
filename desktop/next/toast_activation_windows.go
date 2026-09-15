@@ -24,7 +24,13 @@ func bringMainWindowToFront() bool {
 	if hwnd == 0 {
 		return false
 	}
-	procToastShowWindow.Call(hwnd, swRestore)
+	// SW_RESTORE 会把"最大化/全屏"窗口还原成普通尺寸；从托盘隐藏态回来的窗口
+	// 并没有最小化，直接 SW_SHOW 显示即可保持原状态，只有真最小化才需要还原。
+	if iconic, _, _ := procToastIsIconic.Call(hwnd); iconic != 0 {
+		procToastShowWindow.Call(hwnd, swRestore)
+	} else {
+		procToastShowWindow.Call(hwnd, swShow)
+	}
 	procToastBringWindowToTop.Call(hwnd)
 	procToastSetForegroundWindow.Call(hwnd)
 	return true
@@ -66,8 +72,12 @@ var (
 	toastUser32                  = windows.NewLazySystemDLL("user32.dll")
 	procToastFindWindowW         = toastUser32.NewProc("FindWindowW")
 	procToastShowWindow          = toastUser32.NewProc("ShowWindow")
+	procToastIsIconic            = toastUser32.NewProc("IsIconic")
 	procToastBringWindowToTop    = toastUser32.NewProc("BringWindowToTop")
 	procToastSetForegroundWindow = toastUser32.NewProc("SetForegroundWindow")
 )
 
-const swRestore = 9
+const (
+	swRestore = 9
+	swShow    = 5
+)
