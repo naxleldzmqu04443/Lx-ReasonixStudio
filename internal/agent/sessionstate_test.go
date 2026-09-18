@@ -18,6 +18,7 @@ var sessionReset = map[string]bool{
 	"output":           true,
 	"cacheHit":         true,
 	"cacheMiss":        true,
+	"requestCount":     true,
 	"missingReasoning": true,
 	"compactionMu":     true,
 	"compactionState":  true,

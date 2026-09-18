@@ -407,6 +407,8 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A model-level ratio overrides the global setting; zero/absent inherits it.
+	compactRatio, _ := entry.EffectiveCompactRatio(cfg.Agent.CompactRatio)
 	if opts.EffortOverride != nil {
 		entry.Effort = *opts.EffortOverride
 		if entry.Kind == "anthropic" && strings.TrimSpace(entry.Effort) != "" && strings.TrimSpace(entry.Thinking) == "" {
@@ -791,7 +793,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 			ContextWindow:     entry.ContextWindow,
 			RecentKeep:        cfg.Agent.RecentKeep,
 			CompactionBudgets: compactionBudgets(cfg),
-			CompactRatio:      cfg.Agent.CompactRatio,
+			CompactRatio:      compactRatio,
 			ContextEditing:    cfg.Agent.ContextEditing,
 			Temperature:       cfg.Agent.Temperature,
 			ArchiveDir:        config.ArchiveDir(),
@@ -866,7 +868,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 			ContextWindow:     ctxWin,
 			RecentKeep:        cfg.Agent.RecentKeep,
 			CompactionBudgets: compactionBudgets(cfg),
-			CompactRatio:      cfg.Agent.CompactRatio,
+			CompactRatio:      compactRatio,
 			ContextEditing:    cfg.Agent.ContextEditing,
 			ArchiveDir:        config.ArchiveDir(),
 			KeepPolicy:        keepPolicy,
@@ -1025,7 +1027,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		CapabilityLedger:             capLedger,
 		CapabilityAudit:              capAudit,
 		ContextWindow:                entry.ContextWindow,
-		CompactRatio:                 cfg.Agent.CompactRatio,
+		CompactRatio:                 compactRatio,
 		ContextEditing:               cfg.Agent.ContextEditing,
 		RecentKeep:                   cfg.Agent.RecentKeep,
 		CompactionBudgets:            compactionBudgets(cfg),
@@ -1075,12 +1077,13 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 				}
 				plannerTools.Add(capRuntime.NewFrontend(plannerLedger, plannerAudit))
 			}
+			plannerCompactRatio, _ := pe.EffectiveCompactRatio(cfg.Agent.CompactRatio)
 			plannerOpts := agent.Options{
 				MaxSteps:                     0,
 				Gate:                         headlessGate,
 				ModelRef:                     modelRefFromEntry(pe),
 				ContextWindow:                pe.ContextWindow,
-				CompactRatio:                 cfg.Agent.CompactRatio,
+				CompactRatio:                 plannerCompactRatio,
 				ContextEditing:               cfg.Agent.ContextEditing,
 				RecentKeep:                   cfg.Agent.RecentKeep,
 				CompactionBudgets:            compactionBudgets(cfg),

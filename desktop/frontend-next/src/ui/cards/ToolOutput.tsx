@@ -4,7 +4,7 @@
 // cleanly falls back to the terminal block rather than being forced into a
 // list — a wrong list reads as authoritative, a raw block only reads as raw.
 
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../../i18n";
 import { bytes } from "../../i18n/format";
 import type { Bound } from "../../port/wire";
@@ -255,10 +255,10 @@ export function parseSearchResults(out: string): Row3[] | null {
 export const PATH = /^\s*([^\s]*[/\\][^\s]*)\s*$/;
 const TRAILER = /^\.\.\. \(/;
 
-export function ToolOutput({ name, text, bound, id }: { name: string; text: string; bound?: Bound; id?: string }) {
+export function ToolOutput({ name, text, bound, id, forceOpen }: { name: string; text: string; bound?: Bound; id?: string; forceOpen?: boolean }) {
   return (
     <>
-      <Clip id={id} deps={text}>
+      <Clip id={id} deps={text} forceOpen={forceOpen}>
         {shapeFor(name, text)}
       </Clip>
       <BoundNote bound={bound} />
@@ -299,10 +299,18 @@ function shapeFor(name: string, text: string): ReactNode {
 // actually been given. Clipping keeps the content scannable and complete.
 const opened = new Map<string, boolean>();
 
-function Clip({ id, deps, children }: { id?: string; deps?: unknown; children: ReactNode }) {
+export function Clip({ id, deps, forceOpen, children }: { id?: string; deps?: unknown; forceOpen?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(() => (id ? (opened.get(id) ?? false) : false));
   const [over, setOver] = useState(false);
   const body = useRef<HTMLDivElement>(null);
+  // 会话内查找：命中落在输出里的卡自动展开 —— 折叠着的输出让命中词亮了也
+  // 看不见。只开不收，收起的决定留给用户的手（记进 opened，与手点一致）。
+  useEffect(() => {
+    if (forceOpen && !open) {
+      setOpen(true);
+      if (id) opened.set(id, true);
+    }
+  }, [forceOpen, id]);
   // Measuring reads scrollHeight, which forces layout — so it keys off the
   // content and the clip state, not every render the turn above it causes.
   useLayoutEffect(() => {
@@ -325,7 +333,7 @@ function Clip({ id, deps, children }: { id?: string; deps?: unknown; children: R
   };
   return (
     <div className="out-clip" data-open={open ? "" : undefined}>
-      <div className="out-body" ref={body}>
+      <div className="out-body" ref={body} data-search-body>
         {children}
       </div>
       {(over || open) && (

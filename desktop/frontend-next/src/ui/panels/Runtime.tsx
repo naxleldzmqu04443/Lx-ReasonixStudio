@@ -8,12 +8,16 @@ export function runtimeClock(milliseconds: number): string {
   return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
 }
 
-export function Runtime({ milliseconds }: { milliseconds: number }) {
+export function Runtime({ milliseconds, requests }: { milliseconds: number; requests: number }) {
   return (
     <div className="block runtime-stat" data-b="runtime">
       <div className="lbl">
         {t("运行时间")}
         <span className="c">{runtimeClock(milliseconds)}</span>
+      </div>
+      <div className="lbl">
+        {t("会话请求次数")}
+        <span className="c">{requests || 0}</span>
       </div>
     </div>
   );

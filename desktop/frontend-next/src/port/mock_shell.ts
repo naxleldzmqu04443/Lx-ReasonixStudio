@@ -60,5 +60,5 @@ export class MockShell extends MockExtensions {
 // 要让人看见的那种情况。
 const CONTEXT: ContextBreakdown = {
   used: 24800, window: 128000, system: 5200, tools: 7400, user: 1800,
-  reply: 3100, output: 7300, compactAt: 108800, compactionCount: 2,
+  reply: 3100, output: 7300, compactAt: 108800, compactionCount: 2, requestCount: 12,
 };

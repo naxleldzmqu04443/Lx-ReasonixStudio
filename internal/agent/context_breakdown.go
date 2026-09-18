@@ -17,6 +17,7 @@ type ContextBreakdown struct {
 	Window          int `json:"window"`
 	CompactAt       int `json:"compact_at"`
 	CompactionCount int `json:"compaction_count"`
+	RequestCount    int `json:"request_count"` // LLM requests that returned a usage bill
 }
 
 // ContextBreakdown measures the visible request one message class at a time.
@@ -34,6 +35,7 @@ func (a *Agent) ContextBreakdown() ContextBreakdown {
 	a.sess.compactionMu.Lock()
 	out.CompactionCount = a.sess.compactionState.CompactionCount
 	a.sess.compactionMu.Unlock()
+	out.RequestCount = int(a.sess.requestCount.Load())
 	for _, class := range []struct {
 		role provider.Role
 		to   *int

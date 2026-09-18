@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	clipboardFormatDIBV5 = 17
-	globalMemoryMoveable = 0x0002
-	globalMemoryZeroInit = 0x0040
+	clipboardFormatUnicodeText = 13
+	clipboardFormatDIBV5       = 17
+	globalMemoryMoveable       = 0x0002
+	globalMemoryZeroInit       = 0x0040
 )
 
 var (
@@ -29,6 +30,31 @@ var (
 	procGlobalUnlock             = kernel32Clipboard.NewProc("GlobalUnlock")
 	procGlobalFree               = kernel32Clipboard.NewProc("GlobalFree")
 )
+
+func copyNativeText(value string) error {
+	utf16, err := windows.UTF16FromString(value)
+	if err != nil {
+		return err
+	}
+	data := unsafe.Slice((*byte)(unsafe.Pointer(&utf16[0])), len(utf16)*2)
+
+	opened := false
+	for attempt := 0; attempt < 12; attempt++ {
+		if result, _, _ := procOpenClipboard.Call(0); result != 0 {
+			opened = true
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !opened {
+		return fmt.Errorf("Windows clipboard is busy")
+	}
+	defer procCloseClipboard.Call()
+	if result, _, callErr := procEmptyClipboard.Call(); result == 0 {
+		return fmt.Errorf("clear Windows clipboard: %w", callErr)
+	}
+	return setClipboardBytes(clipboardFormatUnicodeText, data)
+}
 
 func copyNativeImage(path string) (bool, error) {
 	pngBytes, dibV5, err := clipboardImagePayloads(path)

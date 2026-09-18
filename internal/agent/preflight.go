@@ -55,7 +55,7 @@ func (a *Agent) visibleByFullScan() []provider.Message {
 	a.sess.compactionMu.Lock()
 	st := a.sess.compactionState
 	a.sess.compactionMu.Unlock()
-	if projectionValid(st, msgs, snap.version, a.currentPromptCacheKey(), snap.fingerprint) {
+	if a.projectionValidOrDiagnose("visible_full_scan", st, msgs, snap.version, a.currentPromptCacheKey(), snap.fingerprint) {
 		if visible := modelVisibleFromProjection(st.Projection, msgs); len(visible) > 0 {
 			return visible
 		}
@@ -138,6 +138,9 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 		return
 	}
 	a.sess.compactionMu.Lock()
+	// 会话请求计数随 sidecar 存盘：重启/重开时先恢复，再谈投影是否可用 ——
+	// 计数属于会话文件，不随投影的 lineage 判断丢弃。
+	a.sess.requestCount.Store(int64(st.RequestCount))
 	key := a.currentPromptCacheKeyLocked()
 	normalized, keyOK := lineageKeyCompatible(st.PromptCacheKey, key)
 	// Keep receipt-only blocked/failed sidecars (no projection body) and legacy
@@ -182,7 +185,7 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 		msgs, version, rewriteVersion = a.sess.conversation.snapshotWithVersion()
 		fingerprint = a.prefixHasher(rewriteVersion)
 	}
-	valid := len(st.Projection.Messages) > 0 && projectionValid(st, msgs, version, key, fingerprint)
+	valid := len(st.Projection.Messages) > 0 && a.projectionValidOrDiagnose("load_sidecar", st, msgs, version, key, fingerprint)
 	if !valid && len(st.Projection.Messages) > 0 {
 		// Keep blocked receipts / telemetry; drop unusable projection body.
 		st.Projection = ContextProjection{}
@@ -199,6 +202,9 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 		a.sess.checkpointState = "none"
 	}
 	a.sess.compactionMu.Unlock()
+	if valid {
+		a.recordProjectionState("projection_restored", "load_sidecar", st, msgs)
+	}
 }
 
 // lineageKeyCompatible reports whether a stored PromptCacheKey still belongs to

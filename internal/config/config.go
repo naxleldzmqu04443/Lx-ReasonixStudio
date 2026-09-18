@@ -1466,6 +1466,9 @@ type ProviderModelOverride struct {
 	// MaxOutputTokens overrides the provider-wide output budget. Zero inherits;
 	// positive values set a cap and negative values omit optional wire limits.
 	MaxOutputTokens int `toml:"max_output_tokens"`
+	// CompactRatio overrides agent.compact_ratio for this model. Zero inherits
+	// the global setting; a stored override is constrained to 0.10–0.90.
+	CompactRatio float64 `toml:"compact_ratio"`
 }
 
 // ModelList returns the models this provider exposes: the explicit `models` list,
@@ -1544,6 +1547,17 @@ func (e *ProviderEntry) applyModelOverride() {
 	if ov.MaxOutputTokens != 0 {
 		e.MaxOutputTokens = ov.MaxOutputTokens
 	}
+}
+
+// EffectiveCompactRatio returns the model override when one is configured and
+// otherwise the global agent ratio.
+func (e *ProviderEntry) EffectiveCompactRatio(fallback float64) (float64, bool) {
+	if e != nil {
+		if ov, ok := e.modelOverrideForModel(e.Model); ok && ov.CompactRatio >= 0.1 && ov.CompactRatio <= 0.9 {
+			return ov.CompactRatio, true
+		}
+	}
+	return fallback, false
 }
 
 func (e *ProviderEntry) modelOverrideForModel(model string) (ProviderModelOverride, bool) {

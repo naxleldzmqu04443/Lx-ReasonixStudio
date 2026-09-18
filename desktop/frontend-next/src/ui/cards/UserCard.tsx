@@ -1,8 +1,10 @@
+import { useState } from "react";
 import type { Checkpoint, RewindPlan, RewindResult, RewindScope } from "../../port/port";
 import type { Item } from "../../state/session";
 import { RewindControl } from "./RewindControl";
 import { t } from "../../i18n";
 import { ImageThumbnail, imageAttachmentRefs } from "../ImagePreview";
+import { entranceFirst } from "./entrance";
 
 export function UserCard({
   item,
@@ -17,6 +19,8 @@ export function UserCard({
   onCommitRewind?: (planId: string) => Promise<RewindResult>;
   onUndoRewind?: (transactionId: string) => Promise<void>;
 }) {
+  // 入场动画一生只播一次：重挂载不再重播（否则深色主题下黑一下）。
+  const [entrance] = useState(() => entranceFirst(item.id));
   const images = imageAttachmentRefs(item.text);
   const markers = [...item.text.matchAll(/\[(?:user_image|referenced_image)\b([^\]]*)\]/g)].map((m) => m[1]);
   const imageNames = markers.map((marker) => marker.match(/\bname="([^"]*)"/)?.[1]);
@@ -26,7 +30,7 @@ export function UserCard({
   return (
     // data-item is the rail's anchor: it jumps by block first, then finds the
     // message itself once that block has mounted.
-    <div className="call" data-k="me" data-item={item.id} data-pending={item.pending ? "" : undefined}>
+    <div className="call" data-entrance={entrance ? undefined : "off"} data-k="me" data-item={item.id} data-pending={item.pending ? "" : undefined}>
       <div className="g">
         <span className="sym">{t("你")}</span>
         <span className="line" />
@@ -42,7 +46,7 @@ export function UserCard({
           )}
         </div>
         <div className="out">
-          <div className="txt">{displayText}</div>
+          <div className="txt" data-search-body>{displayText}</div>
           {images.length > 0 && <div className="image-thumbs">{images.map((path, index) => <ImageThumbnail key={path} path={path} name={imageNames[index]} imageIndex={imageIndexes[index]} occurrenceKey={`${item.id}:${path}`} />)}</div>}
         </div>
       </div>

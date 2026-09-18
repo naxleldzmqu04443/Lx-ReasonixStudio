@@ -191,8 +191,8 @@ func (a *Agent) shortenFoldForSummary(fold []provider.Message) []provider.Messag
 	return out
 }
 
-// compressFoldArgsForSummary reduces long tool-call argument payloads to key
-// names and sizes so the summarizer request can fit.
+// compressFoldArgsForSummary sketches long tool-call argument payloads the
+// same way the transcript render does, so the summarizer request can fit.
 func (a *Agent) compressFoldArgsForSummary(fold []provider.Message) []provider.Message {
 	out := make([]provider.Message, len(fold))
 	copy(out, fold)
@@ -207,7 +207,7 @@ func (a *Agent) compressFoldArgsForSummary(fold []provider.Message) []provider.M
 			if len(tc.Arguments) < 512 {
 				continue
 			}
-			calls[j].Arguments = summarizeToolArgs(tc.Arguments)
+			calls[j].Arguments = sketchToolArgs(tc.Arguments)
 			changed = true
 		}
 		out[i].ToolCalls = calls

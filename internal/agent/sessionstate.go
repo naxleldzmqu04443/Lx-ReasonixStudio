@@ -23,6 +23,12 @@ type sessionRuntime struct {
 	cacheHit  atomic.Int64
 	cacheMiss atomic.Int64
 
+	// requestCount counts LLM requests that came back with a usage bill —
+	// the "成功的请求" the status rail shows. Same rules as the cache pair:
+	// compaction must not reset it, and the run loop accumulates while the
+	// panel reads.
+	requestCount atomic.Int64
+
 	missingReasoning missingReasoningWatch
 
 	// coveredHash remembers the folded prefix's fingerprint under the rewrite
@@ -67,6 +73,7 @@ func (r *sessionRuntime) reset(s *Session) {
 	r.mu.Unlock()
 	r.cacheHit.Store(0)
 	r.cacheMiss.Store(0)
+	r.requestCount.Store(0)
 	r.output.reset()
 	r.missingReasoning = missingReasoningWatch{}
 	r.compaction = compactionProgress{}

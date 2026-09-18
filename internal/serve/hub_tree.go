@@ -147,6 +147,13 @@ func (h *Hub) workspaceSessions(root string, open map[string]string) []treeSessi
 		if store.IsSubagentTranscriptName(base) {
 			continue
 		}
+		// 计数未就绪（sidecar 索引还没跑到）的会话不带标题也不带轮数，落进
+		// 侧栏只会以 "History is being indexed — <file>" 的占位名出现，还
+		// 挂着重命名/删除按钮。索引完成、计数就绪后自然上树 —— byID 保留
+		// 全量，recovery 血缘的查找不受影响。
+		if !si.CountsKnown {
+			continue
+		}
 		runtimeID := open[agent.CanonicalSessionPath(si.Path)]
 		if runtimeID == "" && hiddenRecoveryCopy(si, "") {
 			continue

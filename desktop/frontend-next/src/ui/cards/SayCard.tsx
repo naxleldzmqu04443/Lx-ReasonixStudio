@@ -7,6 +7,7 @@ import { Markdown } from "../Markdown";
 import { Boundary } from "../Boundary";
 import { CopyButton } from "../CopyButton";
 import { useRevealed } from "../reveal";
+import { entranceFirst } from "./entrance";
 
 // Folded, the only thing left of a thought is how much of the turn it was. The
 // spec puts both halves there — how long, and how much — because either alone
@@ -22,12 +23,14 @@ function thoughtLabel(item: Extract<Item, { t: "say" }>) {
 
 export function SayCard({ item }: { item: Extract<Item, { t: "say" }> }) {
   const [open, setOpen] = useState(true);
+  // 入场动画一生只播一次：结束后 live→块迁移重建这张卡时不再重播（否则黑一下）。
+  const [entrance] = useState(() => entranceFirst(item.id));
   // Thinking is the longest-running stream of the turn — 10s of it before the
   // first answer token, measured — so it gets the same paced reveal the answer
   // does rather than tracking the wire's bursts.
   const thought = useRevealed(item.reasoning ?? "", !item.done);
   return (
-    <div className="call" data-k="say">
+    <div className="call" data-entrance={entrance ? undefined : "off"} data-k="say" data-item={item.id}>
       <div className="g">
         <Sym glyph="◦" />
         <span className="line" />
@@ -49,7 +52,7 @@ export function SayCard({ item }: { item: Extract<Item, { t: "say" }> }) {
             </details>
           )}
           {item.text && (
-            <div className="txt">
+            <div className="txt" data-search-body>
               <Boundary fallback={<div className="md">{item.text}</div>}>
                 <Markdown text={item.text} streaming={!item.done} />
               </Boundary>

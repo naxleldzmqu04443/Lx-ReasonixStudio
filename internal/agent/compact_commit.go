@@ -47,6 +47,7 @@ func (a *Agent) commitSummaryProjection(commit summaryProjectionCommit) (Compact
 	a.sess.checkpointState = "applied"
 	receipt := state.LastReceipt
 	a.sess.compactionMu.Unlock()
+	a.recordProjectionState("projection_installed", "summary_commit", state, commit.canonical)
 	a.emitContextMaintenance(receipt)
 	return state, nil
 }
@@ -73,10 +74,13 @@ func (a *Agent) summaryProjectionStateLocked(commit summaryProjectionCommit) Com
 	return CompactionState{
 		SchemaVersion: compactionStateSchemaCurrent, TranscriptVersion: commit.transcriptVersion,
 		Generation: commit.generation + 1, CompactionCount: a.sess.compactionState.CompactionCount + 1, PromptCacheKey: a.currentPromptCacheKeyLocked(),
+		// 请求计数不随压缩重置：提交时把内存里的当前值带进新 state。
+		RequestCount: int(a.sess.requestCount.Load()),
 		Projection: ContextProjection{
 			Messages: commit.projected, TranscriptVersion: commit.transcriptVersion,
 			ProjectionVersion: projectionVersion, CoveredCount: covered, CoveredPrefixHash: coveredHash,
-			SummaryHash: summaryHash, SourceTokens: commit.sourceTokens, ProjectionTokens: commit.projectionTokens,
+			CoveredFingerprints: projectionMessageFingerprints(commit.canonical, covered),
+			SummaryHash:         summaryHash, SourceTokens: commit.sourceTokens, ProjectionTokens: commit.projectionTokens,
 			ViewInputHash: commit.inputHash, ViewOutputHash: commit.outputHash, CreatedAt: now,
 		},
 		LastReceipt: receipt, UpdatedAt: now,

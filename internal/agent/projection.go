@@ -60,9 +60,12 @@ type ContextProjection struct {
 	// CoveredPrefixHash fingerprints provider-visible canonical[:CoveredCount]
 	// so append-only growth can be distinguished from prefix edits/rewrites.
 	CoveredPrefixHash string `json:"covered_prefix_hash,omitempty"`
-	SummaryHash       string `json:"summary_hash,omitempty"`
-	SourceTokens      int    `json:"source_tokens,omitempty"`
-	ProjectionTokens  int    `json:"projection_tokens,omitempty"`
+	// CoveredFingerprints identify the first provider-visible field changed
+	// when a covered prefix no longer matches.
+	CoveredFingerprints []ProjectionMessageFingerprint `json:"covered_fingerprints,omitempty"`
+	SummaryHash         string                         `json:"summary_hash,omitempty"`
+	SourceTokens        int                            `json:"source_tokens,omitempty"`
+	ProjectionTokens    int                            `json:"projection_tokens,omitempty"`
 	// ViewInputHash/ViewOutputHash make free maintenance idempotent across
 	// retries and resume. They fingerprint the visible view, not canonical
 	// storage, so a projection can evolve without rewriting the transcript.
@@ -116,22 +119,25 @@ type RecallLedger struct {
 
 // CompactionState is the session context sidecar payload.
 type CompactionState struct {
-	SchemaVersion      int                        `json:"schema_version"`
-	TranscriptVersion  uint64                     `json:"transcript_version"`
-	Projection         ContextProjection          `json:"projection"`
-	PromptCacheKey     string                     `json:"prompt_cache_key,omitempty"`
-	LastCacheState     string                     `json:"last_cache_state,omitempty"`
-	LastTrigger        string                     `json:"last_trigger,omitempty"`
-	LastMode           string                     `json:"last_mode,omitempty"`
-	LastSourceTokens   int                        `json:"last_source_tokens,omitempty"`
-	LastResultTokens   int                        `json:"last_result_tokens,omitempty"`
-	LastCompactionCost float64                    `json:"last_compaction_cost,omitempty"`
-	Generation         uint64                     `json:"generation,omitempty"`
-	CompactionCount    int                        `json:"compaction_count,omitempty"`
-	Recall             RecallLedger               `json:"recall,omitempty"`
-	LastReceipt        *ContextMaintenanceReceipt `json:"last_receipt,omitempty"`
-	BlockedInputHash   string                     `json:"blocked_input_hash,omitempty"`
-	BlockedReason      string                     `json:"blocked_reason,omitempty"`
+	SchemaVersion      int               `json:"schema_version"`
+	TranscriptVersion  uint64            `json:"transcript_version"`
+	Projection         ContextProjection `json:"projection"`
+	PromptCacheKey     string            `json:"prompt_cache_key,omitempty"`
+	LastCacheState     string            `json:"last_cache_state,omitempty"`
+	LastTrigger        string            `json:"last_trigger,omitempty"`
+	LastMode           string            `json:"last_mode,omitempty"`
+	LastSourceTokens   int               `json:"last_source_tokens,omitempty"`
+	LastResultTokens   int               `json:"last_result_tokens,omitempty"`
+	LastCompactionCost float64           `json:"last_compaction_cost,omitempty"`
+	Generation         uint64            `json:"generation,omitempty"`
+	CompactionCount    int               `json:"compaction_count,omitempty"`
+	// RequestCount 是会话累计的"有响应的模型请求"数：随 sidecar 存盘，
+	// 重启恢复；压缩提交重建 state 时要把它快照带过来（见 compact_commit）。
+	RequestCount     int                        `json:"request_count,omitempty"`
+	Recall           RecallLedger               `json:"recall,omitempty"`
+	LastReceipt      *ContextMaintenanceReceipt `json:"last_receipt,omitempty"`
+	BlockedInputHash string                     `json:"blocked_input_hash,omitempty"`
+	BlockedReason    string                     `json:"blocked_reason,omitempty"`
 	// NativeContextEditingAccepted latches the first successful native request.
 	// ContextEditingFallbackLocal persists the only allowed request-shape switch:
 	// an explicit unsupported response before that latch was set.
@@ -272,6 +278,19 @@ func coveredPrefixHash(msgs []provider.Message, n int) string {
 
 // providerVisibleFingerprint is the stable hash of fields that reach a provider.
 func providerVisibleFingerprint(msgs []provider.Message) string {
+	stableString := func(value string) string {
+		return strings.ToValidUTF8(value, "\uFFFD")
+	}
+	stableStrings := func(values []string) []string {
+		if len(values) == 0 {
+			return nil
+		}
+		out := make([]string, len(values))
+		for i, value := range values {
+			out[i] = stableString(value)
+		}
+		return out
+	}
 	type wireCall struct {
 		ID               string `json:"id,omitempty"`
 		Name             string `json:"name,omitempty"`
@@ -294,19 +313,20 @@ func providerVisibleFingerprint(msgs []provider.Message) string {
 	wire := make([]wireMsg, 0, len(msgs))
 	for _, m := range msgs {
 		wm := wireMsg{
-			Role:               string(m.Role),
-			Content:            m.Content,
-			Images:             append([]string(nil), m.Images...),
-			ReasoningContent:   m.ReasoningContent,
-			ReasoningID:        m.ReasoningID,
-			ReasoningStatus:    m.ReasoningStatus,
-			ReasoningSignature: m.ReasoningSignature,
-			ToolCallID:         m.ToolCallID,
-			Name:               m.Name,
+			Role:               stableString(string(m.Role)),
+			Content:            stableString(m.Content),
+			Images:             stableStrings(m.Images),
+			ReasoningContent:   stableString(m.ReasoningContent),
+			ReasoningID:        stableString(m.ReasoningID),
+			ReasoningStatus:    stableString(m.ReasoningStatus),
+			ReasoningSignature: stableString(m.ReasoningSignature),
+			ToolCallID:         stableString(m.ToolCallID),
+			Name:               stableString(m.Name),
 		}
 		for _, tc := range m.ToolCalls {
 			wm.ToolCalls = append(wm.ToolCalls, wireCall{
-				ID: tc.ID, Name: tc.Name, Arguments: tc.Arguments, ThoughtSignature: tc.ThoughtSignature,
+				ID: stableString(tc.ID), Name: stableString(tc.Name), Arguments: stableString(tc.Arguments),
+				ThoughtSignature: stableString(tc.ThoughtSignature),
 			})
 		}
 		if len(m.ResponsesItems) > 0 {

@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { ProviderModelLimits } from "../port/port";
 
 export function compactTokens(value: number): string {
@@ -13,7 +14,12 @@ export function modelLimitSummary(limit?: ProviderModelLimits, inherited = 0): s
   const context = limit?.contextWindow || inherited;
   if (context) values.push(compactTokens(context));
   if (limit?.maxOutputTokens) {
-    values.push(limit.maxOutputTokens === -1 ? "输出不限" : `输出 ${compactTokens(limit.maxOutputTokens)}`);
+    values.push(limit.maxOutputTokens === -1
+      ? t("输出不限")
+      : t("输出 {tokens}", { tokens: compactTokens(limit.maxOutputTokens) }));
+  }
+  if (limit?.compactRatio) {
+    values.push(t("压缩 {percent}%", { percent: String(Math.round(limit.compactRatio * 100)) }));
   }
   return values.join(" · ");
 }

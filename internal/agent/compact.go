@@ -60,7 +60,7 @@ The user's request and intent.
 Key choices made so far and why — so they are not re-litigated or reversed.
 
 ## Files & code
-Files read or modified, with the specific facts that matter: signatures, line locations, data shapes, and exact edits applied. Be concrete; this is what lets the agent act without re-reading everything.
+Files read or modified, with the specific facts that matter: signatures, line locations, data shapes, and exact edits applied. Be concrete; this is what lets the agent act without re-reading everything. Name every file actually written or modified with its full verbatim path — including payload files used to stage edits (such as workspace edit-*.json), not only the source files they changed.
 
 ## Commands & outcomes
 Commands run (builds, tests, git) and their relevant results — what passed, what failed, and the error text that matters.
@@ -508,9 +508,10 @@ func (a *Agent) summarizeWithPolicy(parent context.Context, region []provider.Me
 	if a.maxOutputTokens > 0 && a.maxOutputTokens < maxOut {
 		maxOut = a.maxOutputTokens
 	}
-	if target := a.checkpointCeiling(); target > 0 && target < maxOut {
-		maxOut = target
-	}
+	// No checkpointCeiling clamp: that ratio is a post-fold storage target,
+	// not an output budget. Clamping it strangled digests on small windows
+	// mid-sentence (finish_reason=length); effectiveOutputBudget below still
+	// keeps the request inside the window.
 	req := provider.Request{
 		Messages: []provider.Message{
 			{Role: provider.RoleSystem, Content: sys},
@@ -605,7 +606,7 @@ func renderTranscript(msgs []provider.Message) string {
 				fmt.Fprintf(&b, "[assistant]\n%s\n", m.Content)
 			}
 			for _, tc := range m.ToolCalls {
-				fmt.Fprintf(&b, "[assistant calls %s] %s\n", tc.Name, summarizeToolArgs(tc.Arguments))
+				fmt.Fprintf(&b, "[assistant calls %s] %s\n", tc.Name, sketchToolArgs(tc.Arguments))
 			}
 			b.WriteString("\n")
 		case provider.RoleTool:
@@ -651,6 +652,61 @@ func renderTranscriptVerbatim(msgs []provider.Message) string {
 		}
 	}
 	return b.String()
+}
+
+// sketchMaxArgValue bounds an argument value kept verbatim in the summarizer
+// transcript. Paths, commands and patterns fit far below it; long payloads
+// (file bodies, edit text, sub-agent prompts) do not.
+const sketchMaxArgValue = 200
+
+// sketchToolArgs renders tool-call arguments for the summarizer transcript.
+// Short scalar values are kept verbatim so a digest can name the files and
+// commands a fold actually touched — foldFacts derives the changes a digest
+// must cover from these same arguments, which the old key-only sketch erased.
+// Longer fields are replaced with a length placeholder, preserving #4317's
+// guarantee that long argument text never rides into a digest to be
+// reproduced into the session.
+func sketchToolArgs(args string) string {
+	if args == "" {
+		return "(no arguments)"
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(args), &parsed); err != nil {
+		// Not valid JSON — a short raw value may still be a path or command.
+		if len(args) <= sketchMaxArgValue {
+			return args
+		}
+		return summarizeToolArgs(args)
+	}
+	keys := make([]string, 0, len(parsed))
+	for k := range parsed {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		switch v := parsed[k].(type) {
+		case string:
+			if v == "" {
+				parts = append(parts, k+"=(empty)")
+			} else if len(v) <= sketchMaxArgValue {
+				parts = append(parts, k+"="+v)
+			} else {
+				parts = append(parts, fmt.Sprintf("%s=(%d chars)", k, len(v)))
+			}
+		default:
+			encoded, err := json.Marshal(v)
+			if err != nil || len(encoded) > sketchMaxArgValue {
+				parts = append(parts, fmt.Sprintf("%s=(%d bytes)", k, len(encoded)))
+				continue
+			}
+			parts = append(parts, k+"="+string(encoded))
+		}
+	}
+	// Short pairs first: even if a downstream consumer re-sketches or clips
+	// this text, the identity fields (paths, commands) survive at the head.
+	sort.Slice(parts, func(i, j int) bool { return len(parts[i]) < len(parts[j]) })
+	return "{" + strings.Join(parts, ", ") + "}"
 }
 
 // summarizeToolArgs returns a short summary of tool-call arguments instead of

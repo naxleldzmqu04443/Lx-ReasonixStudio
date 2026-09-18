@@ -81,7 +81,7 @@ const Rail = memo(function Rail({
           <Context ctx={ctx} />
           <Compactions ctx={ctx} />
         </div>
-        <Runtime milliseconds={runDurationMs} />
+        <Runtime milliseconds={runDurationMs} requests={ctx?.requestCount ?? 0} />
         <Agents tasks={tasks} />
         <Schedules port={port} />
         <Jobs jobs={jobs} />

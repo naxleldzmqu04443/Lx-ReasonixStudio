@@ -63,6 +63,8 @@ interface Props {
   // its session. /status is polled only while a turn runs, so without this the
   // pane keeps reporting the posture it had when it opened.
   pulse: number;
+  // 会话内查找（Ctrl+F）的打开脉冲：App 层广播，仅 active 的 pane 响应。
+  findPulse: number;
   onSettings: () => void;
   // 这个窗口还没有人选过的项目文件夹。空转录是唯一说得出这句话的地方 —— 那里
   // 本来就在替一段还没开始的对话说明它该怎么开始。
@@ -71,7 +73,7 @@ interface Props {
   onKeepHere: () => void;
 }
 
-function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, onReport, onDraft, imageInputEnabled, waitHintEnabled, onSessionChanged, pulse, onSettings, needsProject, onOpenProject, onKeepHere }: Props) {
+function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, onReport, onDraft, imageInputEnabled, waitHintEnabled, onSessionChanged, pulse, findPulse, onSettings, needsProject, onOpenProject, onKeepHere }: Props) {
   const [s, dispatch] = useReducer(reduce, initialState);
   const [traj, trajDispatch] = useReducer(reduceTraj, initialTraj);
   const [status, setStatus] = useState<SessionStatus | null>(null);
@@ -211,9 +213,22 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
     port.status().then(applyStatus).catch(() => {});
   }, [port, applyStatus]);
 
+  const refreshContext = useCallback(() => {
+    port.context().then(setCtx).catch(() => setCtx(null));
+  }, [port]);
+
+  // Model switches rebuild the runtime without changing the session path. Both
+  // status and context belong to that generation, so every switch path must
+  // refresh them together.
+  const refreshRuntimeState = useCallback(() => {
+    refreshStatus();
+    refreshContext();
+  }, [refreshStatus, refreshContext]);
+
   useEffect(() => {
-    if (pulse) refreshStatus();
-  }, [pulse, refreshStatus]);
+    if (!pulse) return;
+    refreshRuntimeState();
+  }, [pulse, refreshRuntimeState]);
 
   const fail = useCallback((e: unknown) => {
     // A refusal carries a code; say() turns it into this window's language.
@@ -504,6 +519,8 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
         onExtInvoke={onExtInvoke}
         onExtSubmit={onExtSubmit}
         waitHintEnabled={waitHintEnabled}
+        findPulse={findPulse}
+        findActive={active}
         checkpoints={paired}
         onPrepareRewind={onPrepareRewind}
         onCommitRewind={onCommitRewind}
@@ -569,7 +586,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
           imageInputEnabled={imageInputEnabled}
           onDraft={reportDraft}
           onSubmit={submit}
-          onChanged={refreshStatus}
+          onChanged={refreshRuntimeState}
           onError={fail}
         />
         {s.error && (

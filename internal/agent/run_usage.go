@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"log/slog"
+
 	"reasonix/internal/event"
 	"reasonix/internal/provider"
 )
@@ -271,4 +273,32 @@ func (a *Agent) emitTurnUsage(usage *provider.Usage, cacheDiagnostics *CacheDiag
 		AttemptID:        attemptID,
 		CacheDiagnostics: cacheDiagnostics,
 		SessionHit:       int(a.sess.cacheHit.Load()), SessionMiss: int(a.sess.cacheMiss.Load())})
+}
+
+// countTurnRequest records one answered request: a response that carried a
+// bill or observable sampling output counts as answered, a local or pre-body
+// failure that never reached the provider does not. Retries inside one request
+// stay folded into the single answer they replayed, and compaction's internal
+// summary calls are not user requests and are not counted here.
+func (a *Agent) countTurnRequest(result streamedTurn) {
+	if result.usage != nil || sawSpeculativeSamplingOutput(result) {
+		a.sess.requestCount.Add(1)
+		a.persistRequestCount()
+	}
+}
+
+// persistRequestCount snapshots the session request tally into the sidecar so a
+// restart resumes counting instead of starting over. One JSON rewrite per
+// answered request next to the session file; a failure costs the tally, never
+// the session.
+func (a *Agent) persistRequestCount() {
+	if a.sess.path == "" {
+		return
+	}
+	a.sess.compactionMu.Lock()
+	defer a.sess.compactionMu.Unlock()
+	a.sess.compactionState.RequestCount = int(a.sess.requestCount.Load())
+	if err := a.persistCompactionStateLocked(); err != nil {
+		slog.Warn("agent: persist request count", "err", err)
+	}
 }

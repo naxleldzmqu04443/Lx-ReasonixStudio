@@ -10,7 +10,8 @@ import { Cost } from "../Cost";
 import { seconds, tokens } from "../../i18n/format";
 import { parsePlan } from "../../state/session";
 import { DiffView } from "./DiffView";
-import { Term, ToolOutput } from "./ToolOutput";
+import { entranceFirst } from "./entrance";
+import { Clip, ToolOutput } from "./ToolOutput";
 import { ExtensionView } from "./ExtensionView";
 import { ShowImageThumbnail, ViewImageLink } from "../ImagePreview";
 
@@ -104,6 +105,7 @@ function CardArg({ raw, streaming, chars }: { raw?: string; streaming?: boolean;
   return (
     <span
       className={open ? "arg open" : "arg"}
+      data-search-body
       title={expandable ? t(open ? "收起" : "展开完整参数") : undefined}
       role={expandable ? "button" : undefined}
       onClick={expandable ? () => setOpen(!open) : undefined}
@@ -114,10 +116,13 @@ function CardArg({ raw, streaming, chars }: { raw?: string; streaming?: boolean;
 }
 
 export function ToolCard({
-  tool, running, children = [], takeover, onExtInvoke, onPrepareFileRevert, onCommitFileRevert, waitHintEnabled = false,
+  itemId, tool, running, children = [], takeover, onExtInvoke, onPrepareFileRevert, onCommitFileRevert, waitHintEnabled = false, searchHit = false,
 }: {
+  itemId?: string;
   tool: Tool;
   running: boolean;
+  // 会话内查找命中落在这张卡上：输出自动展开，让命中词看得见。
+  searchHit?: boolean;
   // The desktop "optimize built-in prompt" switch gates the wait card's live
   // timing; off keeps the pre-switch surface exactly as it was.
   waitHintEnabled?: boolean;
@@ -130,6 +135,8 @@ export function ToolCard({
   takeover?: ExtensionSurface;
   onExtInvoke?: (actionId: string) => void;
 }) {
+  // 入场动画一生只播一次：虚拟化重挂载时不再重播（否则深色主题下黑一下）。
+  const [entrance] = useState(() => entranceFirst(itemId));
   // use_capability is the proxy most tools are reached through — the provider
   // sees thirteen names and everything else routes via it — so it says nothing
   // about who answered. Name the resolved tool; only a target that really is an
@@ -169,7 +176,7 @@ export function ToolCard({
 	const sourceImagePath = shown === "view_image" || shown === "show_image" ? argOf(tool.args, "path", "file_path") : "";
 	const imagePath = sourceImagePath ? (tool.imagePath || sourceImagePath) : "";
   return (
-    <div className="call" data-k={KINDED.has(categoryOf(shown)) ? categoryOf(shown) : undefined} data-running={running ? "" : undefined}>
+    <div className="call" data-entrance={entrance ? undefined : "off"} data-item={itemId} data-k={KINDED.has(categoryOf(shown)) ? categoryOf(shown) : undefined} data-running={running ? "" : undefined}>
       <div className="g">
         <Sym glyph={glyphFor(shown)} done={settling.pop} />
         <span className="line" />
@@ -198,31 +205,37 @@ export function ToolCard({
           ) : (
             <>
           {tool.diff && (
-            <DiffView
-              diff={tool.diff}
-              path={argOf(tool.args, "path", "file_path")}
-              onPrepare={onPrepareFileRevert}
-              onCommit={onCommitFileRevert}
-            />
+            <div data-search-body>
+              <DiffView
+                diff={tool.diff}
+                path={argOf(tool.args, "path", "file_path")}
+                onPrepare={onPrepareFileRevert}
+                onCommit={onCommitFileRevert}
+              />
+            </div>
           )}
           {!tool.diff && tool.name === "todo_write" && <Steps tool={tool} />}
           {goal && (
             <div className="goalup" data-s={GOAL_STATUS[goal.status]?.[1] ?? "run"}>
               <span className="st">{t(GOAL_STATUS[goal.status]?.[0] ?? goal.status)}</span>
-              {goal.reason && <span className="rs">{goal.reason}</span>}
+              {goal.reason && <span className="rs" data-search-body>{goal.reason}</span>}
             </div>
           )}
 		  {imagePath && children.length === 0 && (shown === "show_image"
 		    ? <ShowImageThumbnail path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />
 		    : <ViewImageLink path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />)}
           {!imagePath && !tool.diff && !goal && tool.name !== "todo_write" && tool.output && !echoed && children.length === 0 && (
-            <ToolOutput name={shown} text={tool.output} bound={tool.bound} id={tool.id} />
+            <ToolOutput name={shown} text={tool.output} bound={tool.bound} id={tool.id} forceOpen={searchHit} />
           )}
             </>
           )}
           {/* The error stays outside the takeover: an extension may redraw what
               a call produced, never whether it failed. */}
-          {tool.err && <div className="txt bad">{tool.err}</div>}
+          {tool.err && (
+            <Clip id={tool.id ? `${tool.id}:err` : undefined} deps={tool.err} forceOpen={searchHit}>
+              <div className="txt bad">{tool.err}</div>
+            </Clip>
+          )}
           {children.length > 0 && (
             <div className="nest">
               <div className="nest-hd">
@@ -241,12 +254,12 @@ export function ToolCard({
               </div>
               <div className="nest-bd">
                 {children.map((c) => (
-                  <NestedCall key={c.id} tool={c} />
+                  <NestedCall key={c.id} tool={c} forceOpen={searchHit} />
                 ))}
               </div>
               {/* What the delegate handed back closes its own panel: outside it,
                   the sentence reads as the main run's conclusion. */}
-              {tool.output && <div className="nest-ret">{tool.output}</div>}
+              {tool.output && <div className="nest-ret" data-search-body>{tool.output}</div>}
             </div>
           )}
         </div>
@@ -255,7 +268,7 @@ export function ToolCard({
   );
 }
 
-function NestedCall({ tool }: { tool: Tool }) {
+function NestedCall({ tool, forceOpen = false }: { tool: Tool; forceOpen?: boolean }) {
   const shown = tool.resolvedName || tool.name;
 	const sourceImagePath = shown === "view_image" || shown === "show_image" ? argOf(tool.args, "path", "file_path") : "";
 	const imagePath = sourceImagePath ? (tool.imagePath || sourceImagePath) : "";
@@ -277,8 +290,13 @@ function NestedCall({ tool }: { tool: Tool }) {
 		  : <ViewImageLink path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />}</div>}
         {!imagePath && tool.output && (
           <div className="out">
-            <Term text={tool.output.slice(0, 400)} />
+            <ToolOutput name={shown} text={tool.output} id={tool.id} forceOpen={forceOpen} />
           </div>
+        )}
+        {tool.err && (
+          <Clip id={tool.id ? `${tool.id}:err` : undefined} deps={tool.err} forceOpen={forceOpen}>
+            <div className="txt bad">{tool.err}</div>
+          </Clip>
         )}
       </div>
     </div>

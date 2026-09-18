@@ -532,6 +532,7 @@ export function Composer({ port, status, running, resized, imageInputEnabled, on
           place="bottom"
           current={status?.modelRef}
           items={modelMenu(models)}
+          onOpen={() => port.models().then(setModels).catch(() => {})}
           onPick={(ref) => change(port.setModel(ref))}
           label={
             <>

@@ -75,7 +75,8 @@ func (a *Agent) pruneToolResultsAtPressure(visible []provider.Message, sourceTok
 	next.PromptCacheKey = a.currentPromptCacheKeyLocked()
 	next.Projection = ContextProjection{
 		Messages: projected, TranscriptVersion: transcriptVersion, ProjectionVersion: projectionVersion,
-		CoveredCount: len(canonical), CoveredPrefixHash: coveredHash, SourceTokens: sourceTokens,
+		CoveredCount: len(canonical), CoveredPrefixHash: coveredHash,
+		CoveredFingerprints: projectionMessageFingerprints(canonical, len(canonical)), SourceTokens: sourceTokens,
 		ProjectionTokens: resultTokens, ViewInputHash: inputHash, ViewOutputHash: outputHash, CreatedAt: now,
 	}
 	next.LastReceipt = receipt
@@ -92,6 +93,7 @@ func (a *Agent) pruneToolResultsAtPressure(visible []provider.Message, sourceTok
 	}
 	a.sess.checkpointState = "applied"
 	a.sess.compactionMu.Unlock()
+	a.recordProjectionState("projection_installed", "pressure_prune", next, canonical)
 	a.emitContextMaintenance(receipt)
 	if resultTokens < a.compactTrigger() {
 		a.resetCompactionFailures()

@@ -2,6 +2,7 @@
 package serve
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -142,7 +143,31 @@ func (s *Server) editProvider(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	if err := s.applyProviderEditToRuntime(r.Context(), name); err != nil {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// applyProviderEditToRuntime rebuilds the running session when the edited
+// provider is the one it is talking to. Request-shape fields — thinking, the
+// reasoning protocol, context windows — are snapshotted into the provider
+// client at build time, not read per request (the API key is the exception;
+// see editProvider), so a silent save left the conversation on the old shape
+// until the next restart. The rebuild is switchModel: it refuses while work is
+// running — the save stands and applies on the next rebuild — and carries the
+// conversation over intact.
+func (s *Server) applyProviderEditToRuntime(ctx context.Context, name string) error {
+	ref := currentModelRef(s.ctl())
+	provider := ref
+	if i := strings.Index(ref, "/"); i > 0 {
+		provider = ref[:i]
+	}
+	if provider != name {
+		return nil
+	}
+	return s.switchModel(ctx, ref)
 }
 
 func applyProviderCompatibility(entry *config.ProviderEntry, contextWindow, maxOutputTokens int, thinking string, limits map[string]providerModelLimitsView) error {
@@ -181,13 +206,18 @@ func applyProviderCompatibility(entry *config.ProviderEntry, contextWindow, maxO
 			if limit.MaxOutputTokens < -1 {
 				return fmt.Errorf("model %q maximum output tokens must be -1, 0, or a positive number", model)
 			}
+			if limit.CompactRatio != 0 && !validDesktopCompactionRatio(limit.CompactRatio) {
+				return fmt.Errorf("model %q compact ratio must be between 0.10 and 0.90 with at most two decimal places", model)
+			}
 			override.ContextWindow = limit.ContextWindow
 			override.MaxOutputTokens = limit.MaxOutputTokens
+			override.CompactRatio = limit.CompactRatio
 		} else {
 			override.ContextWindow = 0
 			override.MaxOutputTokens = 0
+			override.CompactRatio = 0
 		}
-		if override.ContextWindow == 0 && override.MaxOutputTokens == 0 && override.Vision == nil && override.ReasoningProtocol == "" && len(override.SupportedEfforts) == 0 && override.DefaultEffort == "" {
+		if override.ContextWindow == 0 && override.MaxOutputTokens == 0 && override.CompactRatio == 0 && override.Vision == nil && override.ReasoningProtocol == "" && len(override.SupportedEfforts) == 0 && override.DefaultEffort == "" {
 			delete(entry.ModelOverrides, model)
 		} else {
 			entry.ModelOverrides[model] = override
@@ -203,8 +233,11 @@ func applyProviderCompatibility(entry *config.ProviderEntry, contextWindow, maxO
 		if limit.MaxOutputTokens < -1 {
 			return fmt.Errorf("model %q maximum output tokens must be -1, 0, or a positive number", model)
 		}
-		if _, ok := entry.ModelOverrides[model]; !ok && (limit.ContextWindow != 0 || limit.MaxOutputTokens != 0) {
-			entry.ModelOverrides[model] = config.ProviderModelOverride{ContextWindow: limit.ContextWindow, MaxOutputTokens: limit.MaxOutputTokens}
+		if limit.CompactRatio != 0 && !validDesktopCompactionRatio(limit.CompactRatio) {
+			return fmt.Errorf("model %q compact ratio must be between 0.10 and 0.90 with at most two decimal places", model)
+		}
+		if _, ok := entry.ModelOverrides[model]; !ok && (limit.ContextWindow != 0 || limit.MaxOutputTokens != 0 || limit.CompactRatio != 0) {
+			entry.ModelOverrides[model] = config.ProviderModelOverride{ContextWindow: limit.ContextWindow, MaxOutputTokens: limit.MaxOutputTokens, CompactRatio: limit.CompactRatio}
 		}
 	}
 	if len(entry.ModelOverrides) == 0 {
@@ -339,6 +372,10 @@ func (s *Server) setProviderThinking(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	if err := s.applyProviderEditToRuntime(r.Context(), strings.TrimSpace(body.Name)); err != nil {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -371,6 +408,10 @@ func (s *Server) setProviderWebSearch(w http.ResponseWriter, r *http.Request) {
 	entry.WebSearch = &on
 	if err := edit.SaveTo(config.UserConfigPath()); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := s.applyProviderEditToRuntime(r.Context(), strings.TrimSpace(body.Name)); err != nil {
+		writeErr(w, http.StatusConflict, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

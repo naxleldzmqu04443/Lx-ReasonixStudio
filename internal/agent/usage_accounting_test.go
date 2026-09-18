@@ -185,6 +185,22 @@ func TestStreamReturnsRequestOnlyUsageOnProviderFailure(t *testing.T) {
 	}
 }
 
+func TestCountTurnRequestCountsOnlyAnswered(t *testing.T) {
+	sink := event.FuncSink(func(event.Event) {})
+	a := New(failedRequestProvider{}, tool.NewRegistry(), NewSession(""), Options{ModelRef: "failed/model"}, sink)
+	if got := a.sess.requestCount.Load(); got != 0 {
+		t.Fatalf("fresh session request count = %d, want 0", got)
+	}
+	// 有响应：部分输出、账单，各记一次
+	a.countTurnRequest(streamedTurn{text: "partial"})
+	a.countTurnRequest(streamedTurn{usage: &provider.Usage{TotalTokens: 3, RequestCount: 1}})
+	// 无响应：本地失败什么都没回来，不记
+	a.countTurnRequest(streamedTurn{err: errors.New("dial tcp: connection refused")})
+	if got := a.sess.requestCount.Load(); got != 2 {
+		t.Fatalf("answered requests = %d, want 2", got)
+	}
+}
+
 func TestTaskUsageModelRefUsesCanonicalRuntimeIdentity(t *testing.T) {
 	task := (&TaskTool{baseModel: "deepseek/deepseek-v4-pro"}).WithTranscriptIdentityResolver(
 		func(modelRef, effort string) (string, string) {

@@ -126,6 +126,7 @@ export function AddProvider({
     setLimits((cur) => ({ ...cur, [draft.model]: {
       contextWindow: Number(draft.contextWindow) || 0,
       maxOutputTokens: Number(draft.maxOutputTokens) || 0,
+      compactRatio: draft.customCompaction ? Number(draft.compactionRatio) || 0 : 0,
     } }));
     setVision((cur) => draft.vision ? [...new Set([...cur, draft.model])] : cur.filter((m) => m !== draft.model));
     setModelDialog(null);
@@ -226,6 +227,8 @@ export function AddProvider({
           {modelDialog && <ProviderModelDialog
             initial={{ model: modelDialog, contextWindow: limits[modelDialog]?.contextWindow ? String(limits[modelDialog].contextWindow) : "",
               maxOutputTokens: limits[modelDialog]?.maxOutputTokens ? String(limits[modelDialog].maxOutputTokens) : "",
+              customCompaction: Boolean(limits[modelDialog]?.compactRatio),
+              compactionRatio: limits[modelDialog]?.compactRatio ? String(limits[modelDialog].compactRatio) : "",
               vision: vision.includes(modelDialog) }}
             isNew={!models.includes(modelDialog)} duplicate={(model) => models.includes(model)} visionLocked={false} onClose={() => setModelDialog(null)} onApply={applyModel}
             onDelete={models.includes(modelDialog) ? () => { setModels((cur) => cur.filter((m) => m !== modelDialog)); setPicked((cur) => cur.filter((m) => m !== modelDialog)); setVision((cur) => cur.filter((m) => m !== modelDialog)); setModelDialog(null); } : undefined}

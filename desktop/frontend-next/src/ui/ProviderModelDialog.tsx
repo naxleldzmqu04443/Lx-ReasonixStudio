@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../i18n";
 
@@ -6,6 +6,8 @@ export interface ModelSettingsDraft {
   model: string;
   contextWindow: string;
   maxOutputTokens: string;
+  customCompaction: boolean;
+  compactionRatio: string;
   vision: boolean;
 }
 
@@ -27,9 +29,16 @@ export function ProviderModelDialog({ initial, isNew, duplicate, visionLocked, o
   const model = draft.model.trim();
   const context = draft.contextWindow.trim();
   const output = draft.maxOutputTokens.trim();
+  const ratio = draft.compactionRatio.trim();
+  const ratioValue = Number(ratio);
   const contextBad = context !== "" && (!Number.isInteger(Number(context)) || Number(context) < 1);
   const outputBad = output !== "" && (!Number.isInteger(Number(output)) || Number(output) < -1 || Number(output) === 0);
-  const invalid = !model || (isNew && duplicate(model)) || contextBad || outputBad;
+  const ratioBad = draft.customCompaction && (
+    ratio === "" || !Number.isFinite(ratioValue) || ratioValue < 0.1 || ratioValue > 0.9
+    || Math.abs(ratioValue * 100 - Math.round(ratioValue * 100)) > 1e-9
+  );
+  const shownRatio = !ratioBad && ratio !== "" ? ratioValue : 0.85;
+  const invalid = !model || (isNew && duplicate(model)) || contextBad || outputBad || ratioBad;
 
   return createPortal(
     <div className="pmodel-shade" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
@@ -58,6 +67,51 @@ export function ProviderModelDialog({ initial, isNew, duplicate, visionLocked, o
                 onChange={(event) => setDraft({ ...draft, maxOutputTokens: event.target.value })} />
               <i>{t("-1 表示不发送可选的输出上限。")}</i>
             </label>
+          </div>
+          <label className="pmodel-check">
+            <input type="checkbox" checked={draft.customCompaction}
+              onChange={(event) => setDraft({
+                ...draft,
+                customCompaction: event.target.checked,
+                compactionRatio: event.target.checked && !draft.compactionRatio ? "0.85" : draft.compactionRatio,
+              })} />
+            <span>
+              <strong>{t("自定义压缩阈值")}</strong>
+              <i>{t("勾选后这个模型覆盖全局阈值；不勾选时继承「自定义设置」里的值。")}</i>
+            </span>
+          </label>
+          <div className="cratio pmodel-cratio" data-disabled={!draft.customCompaction || undefined}
+            style={{ "--cratio": `${shownRatio * 100}%` } as CSSProperties}>
+            <div className="cratio-hd">
+              <span className="tx">
+                <span className="lb">{t("压缩阈值（0.10–0.90）")}</span>
+                <span className="ds">{t("保存连接后立即用于当前模型，并显示在右侧上下文面板。")}</span>
+              </span>
+              <input className="cratio-num" type="number" min={0.1} max={0.9} step={0.01}
+                value={draft.compactionRatio} disabled={!draft.customCompaction} aria-invalid={ratioBad || undefined}
+                onChange={(event) => setDraft({ ...draft, compactionRatio: event.target.value })}
+                onBlur={() => !ratioBad && ratio !== "" && setDraft({ ...draft, compactionRatio: shownRatio.toFixed(2) })} />
+            </div>
+            <div className="cratio-slide">
+              <span className="cratio-track" />
+              <span className="cratio-fill" />
+              <span className="cratio-block" data-side="left" />
+              <span className="cratio-block" data-side="right" />
+              <span className="cratio-thumb" />
+              <input type="range" min="0" max="1" step="0.01" value={shownRatio}
+                disabled={!draft.customCompaction} aria-label={t("压缩阈值（0.10–0.90）")}
+                onChange={(event) => {
+                  const value = Math.min(0.9, Math.max(0.1, Number(event.target.value)));
+                  setDraft({ ...draft, compactionRatio: value.toFixed(2) });
+                }} />
+            </div>
+            <div className="cratio-scale"><span>0</span><span>0.10</span><span>0.90</span><span>1</span></div>
+            <div className="cratio-foot">
+              <span>{t("灰色区间不可选，滑杆按完整 0–1 比例显示")}</span>
+              <span className="current">{t("当前 {ratio} · {percent}%", {
+                ratio: shownRatio.toFixed(2), percent: String(Math.round(shownRatio * 100)),
+              })}</span>
+            </div>
           </div>
           <label className="pmodel-check" data-disabled={visionLocked || undefined}>
             <input type="checkbox" checked={!visionLocked && draft.vision} disabled={visionLocked}

@@ -76,7 +76,7 @@ func (a *Agent) snapshotExplicitCompression() explicitCompressionSnapshot {
 	state := a.sess.compactionState
 	a.sess.compactionMu.Unlock()
 	visible := canonical
-	if projectionValid(state, canonical, version, cacheKey, snap.fingerprint) {
+	if a.projectionValidOrDiagnose("explicit_compression_snapshot", state, canonical, version, cacheKey, snap.fingerprint) {
 		if projected := modelVisibleFromProjection(state.Projection, canonical); len(projected) > 0 {
 			visible = projected
 		}
@@ -489,7 +489,7 @@ func (a *Agent) compactToProjection(ctx context.Context, trigger, instructions s
 
 // visibleInputForFold prefers the prior projection + new history over full canonical.
 func (a *Agent) visibleInputForFold(state CompactionState, canonical []provider.Message, transcriptVersion uint64) ([]provider.Message, bool) {
-	if projectionValid(state, canonical, transcriptVersion, a.currentPromptCacheKey(), a.prefixHasher(a.sess.conversation.RewriteVersion())) {
+	if a.projectionValidOrDiagnose("fold_input", state, canonical, transcriptVersion, a.currentPromptCacheKey(), a.prefixHasher(a.sess.conversation.RewriteVersion())) {
 		if projected := modelVisibleFromProjection(state.Projection, canonical); len(projected) > 0 {
 			return projected, true
 		}

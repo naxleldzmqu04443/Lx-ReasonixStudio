@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { t } from "../i18n";
-import type { AccountState, AgentPort, Preset, SessionStatus, WorkspaceInfo } from "../port/port";
+import type { AccountState, AgentPort, HistoryMessage, Preset, SessionStatus, WorkspaceInfo } from "../port/port";
 import { WindowControls, zoomOnTitleBar } from "./WindowControls";
 
 const PRESETS: [Preset, string][] = [
@@ -18,6 +18,25 @@ const base = (p: string) => p.replace(/[/\\]+$/, "").split(/[/\\]/).pop() || p;
 const sessionName = (title?: string, p?: string) =>
   title?.trim() || (p ? base(p).replace(/\.jsonl$/, "") : t("新会话"));
 
+// 导出的 markdown 是一份可读的对话，不是机器流水：system 折掉，工具调用
+// 压成一行引用，user/assistant 全文按序排列。/history 是重启重建会话用的
+// 同一份数据 —— 导出的就是磁盘上真实的内容。
+function sessionMarkdown(name: string, msgs: HistoryMessage[]): string {
+  const out: string[] = [`# ${name}`, ""];
+  for (const m of msgs) {
+    if (m.role === "system") continue;
+    if (m.role === "tool") {
+      const who = m.toolName || "tool";
+      const brief = (m.content || "").trim().replace(/\s+/g, " ").slice(0, 200);
+      out.push(`> ${who}${brief ? `: ${brief}` : ""}`, "");
+      continue;
+    }
+    out.push(m.role === "user" ? "## 用户" : "## 助手", "", m.content.trim(), "");
+    if (m.role === "user" && m.images) out.push(`> (${m.images} image${m.images > 1 ? "s" : ""})`, "");
+  }
+  return out.join("\n");
+}
+
 interface Props {
   // Null while the window has no pane: the chrome still draws, and the few
   // controls that need a session simply do nothing until one is focused.
@@ -30,9 +49,11 @@ interface Props {
   onSettings: (section?: string) => void;
   account: AccountState | null;
   onChanged: () => void;
+  // 顶栏的搜索按钮与 Ctrl+F 同一条脉冲：谁聚焦，谁的轨道弹搜索条。
+  onFind: () => void;
 }
 
-export function Chrome({ port, status, title, steer, theme, onTheme, onSettings, onChanged, account }: Props) {
+export function Chrome({ port, status, title, steer, theme, onTheme, onSettings, onChanged, account, onFind }: Props) {
   const root = status?.workspaceRoot || status?.cwd || "";
   const project = root ? base(root) : "—";
   // Only for the "隔离" tag: the folder list and the switch itself moved to the
@@ -45,6 +66,22 @@ export function Chrome({ port, status, title, steer, theme, onTheme, onSettings,
     }
     port.workspaces().then(setWs).catch(() => setWs(null));
   }, [port, root]);
+
+  // 导出会话：SaveText 弹保存框，写到用户选的位置。取消（空路径）是一个
+  // 回答，不是错误 —— 按钮不为它变绿。
+  const [savedAt, setSavedAt] = useState(false);
+  const exportSession = () => {
+    if (!port || savedAt) return;
+    const name = (sessionName(title, status?.sessionPath) || "session").replace(/[\/:*?"<>|]+/g, "_");
+    port.history()
+      .then((msgs) => port.saveText(`${name}.md`, sessionMarkdown(name, msgs)))
+      .then((to) => {
+        if (!to) return;
+        setSavedAt(true);
+        setTimeout(() => setSavedAt(false), 1600);
+      })
+      .catch(() => undefined);
+  };
 
   return (
     <div className="chrome" onDoubleClick={zoomOnTitleBar}>
@@ -68,6 +105,35 @@ export function Chrome({ port, status, title, steer, theme, onTheme, onSettings,
       </span>
 
       <div className="r">
+        {/* 会话工具在执行设定的左边，中间留一道边距：这是一组动作，不是
+            同一档位的第二个选项 —— 视觉上分开，才不会读成「均衡/交付」
+            的延续。提示用 CSS 泡不用原生 title：WebView2 下 title 又慢
+            又不听话，动作键的提示要即指即现。 */}
+        <div className="qtools" role="group" aria-label={t("会话工具")}>
+          <button
+            disabled={!port}
+            aria-label={t("导出会话")}
+            data-tip={t("导出会话到 MarkDown")}
+            data-saved={savedAt ? "" : undefined}
+            onClick={exportSession}
+          >
+            {savedAt ? (
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3.2 8.6 6.6 12 12.8 4.4" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 2.4v8M5 7.6l3 3 3-3M3.2 12.8h9.6" />
+              </svg>
+            )}
+          </button>
+          <button disabled={!port} aria-label={t("查找")} data-tip={t("会话内查找　Ctrl+F")} onClick={onFind}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="7" cy="7" r="3.8" />
+              <path d="M10.1 10.1 13.4 13.4" />
+            </svg>
+          </button>
+        </div>
         <div className="themer" role="group" aria-label={t("执行设定")}>
           {PRESETS.map(([id, lb]) => (
             <button

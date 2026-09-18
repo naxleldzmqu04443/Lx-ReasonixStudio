@@ -471,14 +471,21 @@ func TestMaybeCompactFoldsSingleLargeMessageAtThreshold(t *testing.T) {
 	}
 }
 
-func TestRenderTranscriptRedactsToolCallArgs(t *testing.T) {
+func TestRenderTranscriptSketchesToolCallArgs(t *testing.T) {
+	// 300 characters, past sketchMaxArgValue: the #4317 class of text that
+	// must never ride into a digest verbatim.
+	long := strings.Repeat("leak ", 60)
 	msgs := []provider.Message{
 		{Role: provider.RoleUser, Content: "Find me popular GitHub MCP projects"},
 		{
 			Role:    provider.RoleAssistant,
 			Content: "I'll research that.",
 			ToolCalls: []provider.ToolCall{
-				{Name: "research", Arguments: `{"task":"Search for recently popular GitHub projects that let AI use/control any software through MCP..."}`},
+				// A short path value must survive: foldFacts derives the changes
+				// a digest must cover from these same arguments, so the digest
+				// can only name files the transcript names.
+				{Name: "write_file", Arguments: `{"path":"I:/proj/workspace/edit-batch.json","content":"` + long + `"}`},
+				{Name: "research", Arguments: `{"task":"` + long + `"}`},
 			},
 		},
 		{Role: provider.RoleTool, Name: "research", Content: "Found 5 projects."},
@@ -486,8 +493,14 @@ func TestRenderTranscriptRedactsToolCallArgs(t *testing.T) {
 
 	out := renderTranscript(msgs)
 
-	if strings.Contains(out, "Search for recently popular") {
+	if strings.Contains(out, "leak leak") {
 		t.Fatalf("renderTranscript leaked tool-call arguments into transcript:\n%s", out)
+	}
+	if !strings.Contains(out, "edit-batch.json") {
+		t.Fatalf("renderTranscript dropped the short path value the coverage gate demands: %s", out)
+	}
+	if !strings.Contains(out, "content=(300 chars)") || !strings.Contains(out, "task=(300 chars)") {
+		t.Fatalf("renderTranscript missing length placeholders for long values: %s", out)
 	}
 	if !strings.Contains(out, "[assistant calls research]") {
 		t.Fatalf("renderTranscript missing tool-call label:\n%s", out)

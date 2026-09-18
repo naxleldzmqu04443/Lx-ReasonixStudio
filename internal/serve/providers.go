@@ -104,15 +104,16 @@ type providerView struct {
 }
 
 type providerModelLimitsView struct {
-	ContextWindow   int `json:"contextWindow,omitempty"`
-	MaxOutputTokens int `json:"maxOutputTokens,omitempty"`
+	ContextWindow   int     `json:"contextWindow,omitempty"`
+	MaxOutputTokens int     `json:"maxOutputTokens,omitempty"`
+	CompactRatio    float64 `json:"compactRatio,omitempty"`
 }
 
 func modelLimitsOf(p *config.ProviderEntry) map[string]providerModelLimitsView {
 	out := make(map[string]providerModelLimitsView)
 	for model, override := range p.ModelOverrides {
-		if override.ContextWindow != 0 || override.MaxOutputTokens != 0 {
-			out[model] = providerModelLimitsView{ContextWindow: override.ContextWindow, MaxOutputTokens: override.MaxOutputTokens}
+		if override.ContextWindow != 0 || override.MaxOutputTokens != 0 || override.CompactRatio != 0 {
+			out[model] = providerModelLimitsView{ContextWindow: override.ContextWindow, MaxOutputTokens: override.MaxOutputTokens, CompactRatio: override.CompactRatio}
 		}
 	}
 	if len(out) == 0 {

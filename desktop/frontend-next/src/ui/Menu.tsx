@@ -30,9 +30,12 @@ interface Props {
   place: "top" | "bottom";
   className?: string;
   title?: string;
+  // 展开那一刻的回调：列表可能比打开它的那一下旧（设置页刚加过模型），
+  // 调用方想趁机重拉一次自己的数据。
+  onOpen?: () => void;
 }
 
-export function Picker({ label, items, current, onPick, place, className, title }: Props) {
+export function Picker({ label, items, current, onPick, place, className, title, onOpen }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const wrap = useRef<HTMLDivElement>(null);
@@ -47,11 +50,16 @@ export function Picker({ label, items, current, onPick, place, className, title 
   // query narrows something, or every menu would open pre-selected.
   const lead = query ? shown.find((it) => !it.header)?.value : undefined;
 
+  // 走 ref：onOpen 多半是调用方随手写的 lambda，焊进依赖会让这段
+  // 每次 render 都重跑，展开动画跟着抖。
+  const onOpenRef = useRef(onOpen);
+  onOpenRef.current = onOpen;
   useEffect(() => {
     if (!open) {
       setQuery("");
       return;
     }
+    onOpenRef.current?.();
     if (filtering) find.current?.focus();
     else menu.current?.querySelector<HTMLElement>("button.mi")?.focus();
     const onDown = (e: MouseEvent) => {

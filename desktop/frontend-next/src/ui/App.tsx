@@ -400,6 +400,11 @@ export function App({ hub }: { hub: HubPort }) {
         e.preventDefault();
         showPrefs();
       }
+      // Ctrl+F / ⌘F：当前聚焦 pane 的会话内查找。拦下浏览器自带的查找。
+      if ((e.metaKey || e.ctrlKey) && (e.key === "f" || e.key === "F")) {
+        e.preventDefault();
+        setFindPulse((n) => n + 1);
+      }
       // Escape stops the turn you are looking at, not every live turn in the
       // window — the other panes are someone else's work in progress. A pane
       // over that turn owns the press first: closing it is not stopping it.
@@ -414,6 +419,8 @@ export function App({ hub }: { hub: HubPort }) {
   // while a turn runs — so approving mode, preset and model all changed on disk
   // while the screen went on showing what they were when it opened.
   const [settingsPulse, setSettingsPulse] = useState(0);
+  // Ctrl+F 的会话内查找脉冲：谁 focused，谁的轨道弹搜索条。
+  const [findPulse, setFindPulse] = useState(0);
   // The chrome's own controls change this session's posture — its preset, its
   // plan mode. Nothing about the pane list or the account moved, so reloading
   // those left the button showing the posture it had when the window opened.
@@ -518,6 +525,7 @@ export function App({ hub }: { hub: HubPort }) {
         onSettings={showPrefs}
         onChanged={onSessionSettingChanged}
         account={account}
+        onFind={() => setFindPulse((n) => n + 1)}
       />
 
       <div className="cols">
@@ -600,6 +608,7 @@ export function App({ hub }: { hub: HubPort }) {
                   onSessionChanged={reloadPanes}
                   waitHintEnabled={look.waitTimeoutHintEnabled !== false}
                   pulse={settingsPulse}
+                  findPulse={findPulse}
                   needsProject={needsProject}
                   // 手输那条逃生口只在侧栏有一份 UI，所以先把栏打开再问。
                   onOpenProject={() => {

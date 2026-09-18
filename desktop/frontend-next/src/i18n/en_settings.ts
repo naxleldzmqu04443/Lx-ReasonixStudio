@@ -195,6 +195,15 @@ export const EN_SETTINGS: Record<string, string> = {
   "留空 = 继承来源设置": "Empty = inherit source settings",
   "只覆盖这个模型的上下文上限。": "Overrides the context limit only for this model.",
   "-1 表示不发送可选的输出上限。": "-1 omits the optional output limit.",
+  "自定义压缩阈值": "Custom compaction threshold",
+  "勾选后这个模型覆盖全局阈值；不勾选时继承「自定义设置」里的值。":
+    "When enabled, this model overrides the global threshold; otherwise it inherits the value from Custom settings.",
+  "压缩阈值（0.10–0.90）": "Compaction threshold (0.10–0.90)",
+  "保存连接后立即用于当前模型，并显示在右侧上下文面板。":
+    "Saving the connection applies it to the current model immediately and shows it in the right context panel.",
+  "输出不限": "Unlimited output",
+  "输出 {tokens}": "Output {tokens}",
+  "压缩 {percent}%": "Compact at {percent}%",
   "允许图片输入": "Allow image input",
   "这个协议明确不接受图片，不能在这里覆盖。": "This protocol explicitly rejects images and cannot be overridden here.",
   "由你声明这个模型是否能接收图片。": "You declare whether this model accepts images.",

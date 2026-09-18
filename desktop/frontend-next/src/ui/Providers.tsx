@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { t } from "../i18n";
 import type { Protocol, ProviderCheck, ProviderDraft, ProviderEdit, ProviderEntry, ProviderProbe } from "../port/port";
 import { AddProvider } from "./AddProvider";
@@ -31,7 +31,7 @@ interface Account {
   host: string;
   // The config entry's own name, shown only when one host holds two accounts.
   hint: string;
-  byKind: Record<string, ProviderEntry>;
+  byKind: Record<string, ProviderEntry[]>;
   kinds: string[];
 }
 
@@ -47,13 +47,16 @@ function groupAccounts(list: ProviderEntry[]): Account[] {
     }
     const kind = p.kind || "openai";
     if (!a.byKind[kind]) {
-      a.byKind[kind] = p;
+      a.byKind[kind] = [];
       a.kinds.push(kind);
     }
+    // 同一账号同一协议可以有多个来源（新加的中转、备用 key）—— 只留
+    // 第一条会把配置里的新条目静默吞掉，编辑入口也永远指向旧的那条。
+    a.byKind[kind].push(p);
   }
   // Every door has to be in hand before the account can be named: the one the
   // user renamed is not always the first the config file lists.
-  for (const a of out.values()) a.label = accountLabel(a.host, Object.values(a.byKind));
+  for (const a of out.values()) a.label = accountLabel(a.host, Object.values(a.byKind).flat());
   return disambiguate([...out.values()]);
 }
 
@@ -141,10 +144,11 @@ function Conn({
   onEdited: () => void; onFailed: (why: string) => void;
 }) {
   const [found, setFound] = useState<ProviderCheck | null>(null);
-  const [editing, setEditing] = useState(false);
-  const entry = a.byKind[kind] ?? a.byKind[a.kinds[0]];
+  const [editingName, setEditingName] = useState<string | null>(null);
+  const kindEntries = a.byKind[kind] ?? a.byKind[a.kinds[0]] ?? [];
+  const entry = kindEntries[0];
   const checking = busy === `check:${entry.name}`;
-  const inUse = a.kinds.some((k) => a.byKind[k].inUse);
+  const inUse = a.kinds.some((k) => a.byKind[k].some((e) => e.inUse));
 
   const setSearch = async (on: boolean) => {
     setBusy(`search:${entry.name}`);
@@ -201,8 +205,8 @@ function Conn({
         <span className="sc">{t(inUse ? "正在用" : "")}</span>
         {/* Hover-reveal is right for 删除; a diagnostic nobody can find is not
             a diagnostic, so this one stays on the row. */}
-        <button className="sa lnk" data-keep onClick={() => setEditing((v) => !v)} disabled={busy !== ""}>
-          {t(editing ? "收起" : "编辑")}
+        <button className="sa lnk" data-keep onClick={() => setEditingName(editingName === entry.name ? null : entry.name)} disabled={busy !== ""}>
+          {t(editingName === entry.name ? "收起" : "编辑")}
         </button>
         <button className="sa lnk" data-keep onClick={check} disabled={busy !== ""}>
           {t(checking ? "测试中…" : "测一下")}
@@ -213,6 +217,40 @@ function Conn({
           </button>
         )}
       </div>
+      {/* 同一账号同一协议下还有别的来源：每个都有自己的编辑/删除入口，
+          不再把配置里后到的条目静默丢掉。 */}
+      {kindEntries.slice(1).map((e) => (
+        <Fragment key={e.name}>
+          <div className="vrow" data-sub="" data-on={e.inUse ? "" : undefined}>
+            <span className="nm">{e.name}</span>
+            <span className="ds">
+              {e.models.length > 0 ? ` · ${t("{n} 个模型", { n: e.models.length })}` : ""}
+              {t(e.hasKey ? "" : " · 缺 key")}
+            </span>
+            <span className="sc">{t(e.inUse ? "正在用" : "")}</span>
+            <button className="sa lnk" data-keep onClick={() => setEditingName(editingName === e.name ? null : e.name)} disabled={busy !== ""}>
+              {t(editingName === e.name ? "收起" : "编辑")}
+            </button>
+            {!e.inUse && (
+              <button className="sa lnk" onClick={() => onRemove(e.name)} disabled={busy !== ""}>
+                {t("删除")}
+              </button>
+            )}
+          </div>
+          {editingName === e.name && (
+            <EditConn
+              entry={e}
+              port={port}
+              busy={busy}
+              setBusy={setBusy}
+              onDone={() => {
+                setEditingName(null);
+                onEdited();
+              }}
+            />
+          )}
+        </Fragment>
+      ))}
       {a.kinds.length > 1 && (
         <div className="vway">
           <span className="lb">{t("接入方式")}</span>
@@ -222,12 +260,12 @@ function Conn({
                 {t(KIND_LABEL[k] ?? k)}
                 {/* A door that carries a capability the other lacks has to say
                     so on itself: switching is otherwise a silent downgrade. */}
-                {a.byKind[k].canWebSearch && <i className="perk">{t("联网搜索")}</i>}
+                {a.byKind[k].some((e) => e.canWebSearch) && <i className="perk">{t("联网搜索")}</i>}
               </button>
             ))}
           </div>
           <span className="why">
-            {t(a.kinds.some((k) => a.byKind[k].canWebSearch) && !entry.canWebSearch ? "同一个账号的两扇门。这一扇没有联网搜索 —— 那是协议的差别，不是设置。" : "同一个账号的两扇门。换一扇，下面的模型跟着换。")}
+            {t(a.kinds.some((k) => a.byKind[k].some((e) => e.canWebSearch)) && !entry.canWebSearch ? "同一个账号的两扇门。这一扇没有联网搜索 —— 那是协议的差别，不是设置。" : "同一个账号的两扇门。换一扇，下面的模型跟着换。")}
           </span>
         </div>
       )}
@@ -261,14 +299,14 @@ function Conn({
           </span>
         </div>
       )}
-      {editing && (
+      {editingName === entry.name && (
         <EditConn
           entry={entry}
           port={port}
           busy={busy}
           setBusy={setBusy}
           onDone={() => {
-            setEditing(false);
+            setEditingName(null);
             onEdited();
           }}
         />

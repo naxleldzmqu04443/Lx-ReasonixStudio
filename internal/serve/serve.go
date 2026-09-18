@@ -890,9 +890,13 @@ func (s *Server) context(w http.ResponseWriter, r *http.Request) {
 		Output          int `json:"output"`
 		CompactAt       int `json:"compactAt"`
 		CompactionCount int `json:"compactionCount"`
+		// 每次有响应的模型请求各计一次（重试折叠）；与 agent.ContextBreakdown
+		// 的 request_count 同源，serve 层逐字段转发时别漏。
+		RequestCount int `json:"requestCount"`
 	}{
 		Used: used, Window: window, System: b.System, Tools: b.Tools, User: b.User,
 		Reply: b.Reply, Output: b.Output, CompactAt: b.CompactAt, CompactionCount: b.CompactionCount,
+		RequestCount: b.RequestCount,
 	})
 }
 

@@ -252,6 +252,9 @@ func humanBytes(n int) string {
 // return is the truncation notice, empty unless something was lost. failed comes
 // from the caller because reading it back out of the body would guess at wording.
 func (a *Agent) boundToolOutput(body, toolName, toolCallID, toolArgs string, failed bool) (string, event.OutputBound, string) {
+	// Canonical tool output must survive JSON persistence byte-stably. Native
+	// commands can emit legacy-codepage bytes that are not valid UTF-8.
+	body = strings.ToValidUTF8(body, "\uFFFD")
 	bound := event.OutputBound{Lines: strings.Count(body, "\n") + 1, Bytes: len(body)}
 	paged := a.toolIsPaged(toolName) || a.readsSpilledOutput(toolName, toolArgs)
 	if !paged {

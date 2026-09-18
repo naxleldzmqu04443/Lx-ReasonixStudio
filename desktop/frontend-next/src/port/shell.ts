@@ -12,6 +12,8 @@ export interface ContextBreakdown {
   output: number;
   compactAt: number;
   compactionCount: number;
+  // LLM requests that came back with a usage bill — the rail's "请求次数".
+  requestCount: number;
 }
 
 // One interpreter this machine really has. path is where it was probed, so a

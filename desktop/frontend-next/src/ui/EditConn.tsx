@@ -42,7 +42,7 @@ function EditConn({
   const [win, setWin] = useState(entry.contextWindow ? String(entry.contextWindow) : "");
   const [maxOut, setMaxOut] = useState(entry.maxOutputTokens ? String(entry.maxOutputTokens) : "");
   const [thinkingMode, setThinkingMode] = useState(entry.thinking ?? "");
-  const [limits, setLimits] = useState<Record<string, ProviderModelLimits>>(entry.modelOverrides ?? {});
+  const [limits] = useState<Record<string, ProviderModelLimits>>(entry.modelOverrides ?? {});
   const [modelDialog, setModelDialog] = useState<string | null>(null);
   const [think, setThink] = useState(entry.reasoningProtocol ?? "");
   const [heads, setHeads] = useState(headerLines(entry.headers));
@@ -69,14 +69,47 @@ function EditConn({
     setModelDialog(m);
   };
 
-  const applyModel = (draft: ModelSettingsDraft) => {
+  // The model dialog owns a Save button, so Save is a persistence boundary:
+  // write the complete current form with this model's new override immediately.
+  // Keeping it as local React state required a second, unrelated Save at the
+  // bottom of the connection editor and made the first Save appear to do nothing.
+  const applyModel = async (draft: ModelSettingsDraft) => {
+    if (saving) return;
     const contextWindow = Number(draft.contextWindow) || 0;
     const maxOutputTokens = Number(draft.maxOutputTokens) || 0;
-    setLimits((cur) => ({ ...cur, [draft.model]: { contextWindow, maxOutputTokens } }));
-    setModels((cur) => cur.includes(draft.model) ? cur : [draft.model, ...cur]);
-    setPicked((cur) => cur.includes(draft.model) ? cur : [...cur, draft.model]);
-    setVision((cur) => draft.vision ? [...new Set([...cur, draft.model])] : cur.filter((m) => m !== draft.model));
-    setModelDialog(null);
+    const compactRatio = draft.customCompaction ? Number(draft.compactionRatio) || 0 : 0;
+    const nextLimits = { ...limits, [draft.model]: { contextWindow, maxOutputTokens, compactRatio } };
+    const nextPicked = picked.includes(draft.model) ? picked : [...picked, draft.model];
+    const nextVision = draft.vision
+      ? [...new Set([...vision, draft.model])]
+      : vision.filter((model) => model !== draft.model);
+
+    setBusy(`edit:${entry.name}`);
+    setErr("");
+    try {
+      await port.editProvider({
+        name: entry.name,
+        baseUrl: baseUrl.trim(),
+        apiKey: apiKey.trim(),
+        models: nextPicked,
+        default: nextPicked.includes(def) ? def : nextPicked[0] ?? "",
+        vision: nextVision.filter((model) => nextPicked.includes(model)),
+        contextWindow: Number(win) || 0,
+        maxOutputTokens: Number(maxOut) || 0,
+        thinking: thinkingMode,
+        modelOverrides: Object.fromEntries(Object.entries(nextLimits).filter(([model]) => nextPicked.includes(model))),
+        reasoningProtocol: think,
+        headers: parseHeaders(heads),
+        sessionIdHeader: sessionHeaderOn ? sessionHeader.trim() : "",
+        extraBody: parseExtraBody(extra) ?? {},
+      });
+      onDone();
+    } catch (e) {
+      setModelDialog(null);
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy("");
+    }
   };
 
   // Re-asking the endpoint is how a source that gained models catches up; the
@@ -165,6 +198,8 @@ function EditConn({
       {modelDialog && <ProviderModelDialog
         initial={{ model: modelDialog, contextWindow: limits[modelDialog]?.contextWindow ? String(limits[modelDialog].contextWindow) : "",
           maxOutputTokens: limits[modelDialog]?.maxOutputTokens ? String(limits[modelDialog].maxOutputTokens) : "",
+          customCompaction: Boolean(limits[modelDialog]?.compactRatio),
+          compactionRatio: limits[modelDialog]?.compactRatio ? String(limits[modelDialog].compactRatio) : "",
           vision: vision.includes(modelDialog) }}
         isNew={!models.includes(modelDialog)} duplicate={(model) => models.includes(model)} visionLocked={visionLocked(modelDialog)} onClose={() => setModelDialog(null)}
         onApply={applyModel}

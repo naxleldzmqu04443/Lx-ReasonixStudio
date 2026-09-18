@@ -51,6 +51,8 @@ export interface ProviderEntry {
 export interface ProviderModelLimits {
   contextWindow?: number;
   maxOutputTokens?: number;
+  // Absent means this model inherits the global agent.compact_ratio.
+  compactRatio?: number;
 }
 
 // One wire format a source may be saved as, as the kernel declares it. The
