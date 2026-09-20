@@ -27,9 +27,10 @@ const THINKING_MODE: [string, string][] = [
 export // Editing a saved source. Only what this form owns is sent: the entry keeps its
 // prices, effort vocabularies and everything else the panel cannot show.
 function EditConn({
-  entry, port, busy, setBusy, onDone,
+  entry, port, busy, setBusy, onDone, onChanged,
 }: {
-  entry: ProviderEntry; port: Port; busy: string; setBusy: (b: string) => void; onDone: () => void;
+  entry: ProviderEntry; port: Port; busy: string; setBusy: (b: string) => void;
+  onDone: () => void; onChanged: () => void;
 }) {
   const [baseUrl, setBaseUrl] = useState(entry.baseUrl);
   const [apiKey, setApiKey] = useState("");
@@ -42,8 +43,9 @@ function EditConn({
   const [win, setWin] = useState(entry.contextWindow ? String(entry.contextWindow) : "");
   const [maxOut, setMaxOut] = useState(entry.maxOutputTokens ? String(entry.maxOutputTokens) : "");
   const [thinkingMode, setThinkingMode] = useState(entry.thinking ?? "");
-  const [limits] = useState<Record<string, ProviderModelLimits>>(entry.modelOverrides ?? {});
+  const [limits, setLimits] = useState<Record<string, ProviderModelLimits>>(entry.modelOverrides ?? {});
   const [modelDialog, setModelDialog] = useState<string | null>(null);
+  const [modelError, setModelError] = useState("");
   const [think, setThink] = useState(entry.reasoningProtocol ?? "");
   const [heads, setHeads] = useState(headerLines(entry.headers));
   const [sessionHeaderOn, setSessionHeaderOn] = useState(Boolean(entry.sessionIdHeader?.trim()));
@@ -66,47 +68,59 @@ function EditConn({
   // is already the answer to "do you want this one", and at the head of the
   // list because a new row three hundred names down reads as nothing happening.
   const addModel = (m: string) => {
+    setModelError("");
     setModelDialog(m);
   };
 
-  // The model dialog owns a Save button, so Save is a persistence boundary:
-  // write the complete current form with this model's new override immediately.
-  // Keeping it as local React state required a second, unrelated Save at the
-  // bottom of the connection editor and made the first Save appear to do nothing.
+  // The dialog's Save is the persistence boundary for model settings. It
+  // writes immediately, refreshes the live runtime through /providers/edit,
+  // and leaves the outer connection editor open for unrelated draft fields.
   const applyModel = async (draft: ModelSettingsDraft) => {
     if (saving) return;
     const contextWindow = Number(draft.contextWindow) || 0;
     const maxOutputTokens = Number(draft.maxOutputTokens) || 0;
-    const compactRatio = draft.customCompaction ? Number(draft.compactionRatio) || 0 : 0;
-    const nextLimits = { ...limits, [draft.model]: { contextWindow, maxOutputTokens, compactRatio } };
+    // The switch is authoritative, while a non-empty ratio protects the value
+    // from a batched checkbox/input event arriving in the same click as Save.
+    // Explicitly unchecking clears the field in ProviderModelDialog.
+    const customCompaction = draft.customCompaction || draft.compactionRatio.trim() !== "";
+    const compactRatio = customCompaction ? Number(draft.compactionRatio) || 0 : 0;
+    const nextModels = models.includes(draft.model) ? models : [draft.model, ...models];
     const nextPicked = picked.includes(draft.model) ? picked : [...picked, draft.model];
     const nextVision = draft.vision
       ? [...new Set([...vision, draft.model])]
       : vision.filter((model) => model !== draft.model);
+    const nextDefault = nextPicked.includes(def) ? def : nextPicked[0] ?? "";
 
     setBusy(`edit:${entry.name}`);
-    setErr("");
+    setModelError("");
     try {
-      await port.editProvider({
+      const saved = await port.editProviderModel({
         name: entry.name,
-        baseUrl: baseUrl.trim(),
-        apiKey: apiKey.trim(),
-        models: nextPicked,
-        default: nextPicked.includes(def) ? def : nextPicked[0] ?? "",
-        vision: nextVision.filter((model) => nextPicked.includes(model)),
-        contextWindow: Number(win) || 0,
-        maxOutputTokens: Number(maxOut) || 0,
-        thinking: thinkingMode,
-        modelOverrides: Object.fromEntries(Object.entries(nextLimits).filter(([model]) => nextPicked.includes(model))),
-        reasoningProtocol: think,
-        headers: parseHeaders(heads),
-        sessionIdHeader: sessionHeaderOn ? sessionHeader.trim() : "",
-        extraBody: parseExtraBody(extra) ?? {},
+        model: draft.model,
+        contextWindow,
+        maxOutputTokens,
+        compactRatio,
+        customCompaction,
+        vision: draft.vision,
       });
-      onDone();
-    } catch (e) {
+      if (saved.customCompaction !== customCompaction ||
+          (customCompaction && saved.compactRatio !== compactRatio)) {
+        throw new Error(t("模型压缩阈值没有写入配置，请重试。"));
+      }
+      const savedLimits = {
+        contextWindow: saved.contextWindow ?? 0,
+        maxOutputTokens: saved.maxOutputTokens ?? 0,
+        compactRatio: saved.customCompaction ? saved.compactRatio ?? 0 : 0,
+      };
+      setModels(nextModels);
+      setPicked(nextPicked);
+      setVision(nextVision);
+      setLimits({ ...limits, [draft.model]: savedLimits });
+      setDef(nextDefault);
       setModelDialog(null);
-      setErr(e instanceof Error ? e.message : String(e));
+      onChanged();
+    } catch (e) {
+      setModelError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy("");
     }
@@ -190,7 +204,7 @@ function EditConn({
           onVision={(m) => toggle(vision, setVision, m)}
           onDefault={setDef}
           onAdd={addModel}
-          onConfigure={setModelDialog}
+          onConfigure={addModel}
           modelSummary={(m) => modelLimitSummary(limits[m], Number(win) || 0)}
         />
       </div>
@@ -201,8 +215,8 @@ function EditConn({
           customCompaction: Boolean(limits[modelDialog]?.compactRatio),
           compactionRatio: limits[modelDialog]?.compactRatio ? String(limits[modelDialog].compactRatio) : "",
           vision: vision.includes(modelDialog) }}
-        isNew={!models.includes(modelDialog)} duplicate={(model) => models.includes(model)} visionLocked={visionLocked(modelDialog)} onClose={() => setModelDialog(null)}
-        onApply={applyModel}
+        isNew={!models.includes(modelDialog)} duplicate={(model) => models.includes(model)} visionLocked={visionLocked(modelDialog)}
+        busy={saving} error={modelError} onClose={() => setModelDialog(null)} onApply={applyModel}
         onDelete={models.includes(modelDialog) ? () => { setModels((cur) => cur.filter((m) => m !== modelDialog)); setPicked((cur) => cur.filter((m) => m !== modelDialog)); setVision((cur) => cur.filter((m) => m !== modelDialog)); setModelDialog(null); } : undefined}
       />}
 

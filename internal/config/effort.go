@@ -643,7 +643,8 @@ func normalizedModelOverrides(overrides map[string]ProviderModelOverride) map[st
 		if ov.DefaultEffort != "" && !containsString(ov.SupportedEfforts, ov.DefaultEffort) {
 			ov.DefaultEffort = ""
 		}
-		if ov.ReasoningProtocol == "" && len(ov.SupportedEfforts) == 0 && ov.DefaultEffort == "" && ov.Vision == nil && ov.ContextWindow == 0 {
+		if ov.ReasoningProtocol == "" && len(ov.SupportedEfforts) == 0 && ov.DefaultEffort == "" &&
+			ov.Vision == nil && ov.ContextWindow == 0 && ov.MaxOutputTokens == 0 && ov.CompactRatio == 0 {
 			continue
 		}
 		out[model] = ov

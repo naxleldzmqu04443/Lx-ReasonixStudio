@@ -71,7 +71,7 @@ Problems hit and how they were resolved (or not), so the same dead ends are not 
 ## Pending & next step
 What is still in progress or unstarted, and the single most concrete next action to take.
 
-Rules: be terse — bullet points and fragments, not prose. Preserve identifiers, paths, and numbers exactly. Do NOT invent anything not present in the messages; if something is unknown, leave it out rather than guessing.`
+Rules: be terse — bullet points and fragments, not prose. Preserve identifiers, paths, and numbers exactly. When an image-omission marker appears, preserve every visual or OCR finding already stated in adjacent messages, but never invent unseen image content. Do NOT invent anything not present in the messages; if something is unknown, leave it out rather than guessing.`
 
 // compactTrigger is the sole automatic context-maintenance boundary. Output
 // budgets are intentionally absent: they are clipped against the final request
@@ -291,7 +291,7 @@ func (a *Agent) keepIndexes(region []provider.Message) ([]bool, userTurnRetentio
 // Calibrated usage must not be used here: a threshold that moves with the last
 // turn's ratio would keep a turn at one checkpoint and fold it at the next.
 func fixedTokenEstimate(m provider.Message) int {
-	return int(float64(msgChars(m)) * fallbackTokPerChar)
+	return int(float64(msgChars(m))*fallbackTokPerChar) + messageImageInputTokens(m)
 }
 
 func keepToolCallGroup(region []provider.Message, keep []bool, assistantIndex int) {
@@ -433,7 +433,7 @@ func tailStart(msgs []provider.Message, head, budgetTokens int, tokPerChar float
 	start := len(msgs)
 	acc := 0
 	for i := len(msgs) - 1; i > head; i-- {
-		c := int(float64(msgChars(msgs[i])) * tokPerChar)
+		c := int(float64(msgChars(msgs[i]))*tokPerChar) + messageImageInputTokens(msgs[i])
 		if len(msgs)-i > minKeep && acc+c > budgetTokens {
 			break
 		}
@@ -617,6 +617,9 @@ func renderTranscript(msgs []provider.Message) string {
 			fmt.Fprintf(&b, "[tool %s result]\n%s\n\n", m.Name, body)
 		case provider.RoleSystem:
 			fmt.Fprintf(&b, "[system]\n%s\n\n", m.Content)
+		}
+		if len(m.Images) > 0 {
+			fmt.Fprintf(&b, "[%d image attachment(s) omitted from summary input; preserve only visual/OCR findings already recorded in surrounding text]\n\n", len(m.Images))
 		}
 	}
 	return b.String()

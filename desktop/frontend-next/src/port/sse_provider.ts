@@ -1,5 +1,5 @@
 import { SseBoundary } from "./sse_boundary";
-import type { Protocol, ProviderCheck, ProviderDraft, ProviderEdit, ProviderEntry, ProviderProbe } from "./port";
+import type { Protocol, ProviderCheck, ProviderDraft, ProviderEdit, ProviderEntry, ProviderModelEdit, ProviderModelSaved, ProviderProbe } from "./port";
 
 // Where models come from: the accounts, the protocols their endpoints answer,
 // and what probing one found.
@@ -31,6 +31,11 @@ export class SseProvider extends SseBoundary {
   }
   editProvider(edit: ProviderEdit) {
     return this.post("/providers/edit", edit);
+  }
+  editProviderModel(edit: ProviderModelEdit): Promise<ProviderModelSaved> {
+    // The response is the value re-read from disk, not an optimistic 204. The
+    // dialog only closes after the kernel proves the override really persisted.
+    return this.post0<ProviderModelSaved>("/providers/model", edit);
   }
   removeProvider(name: string) {
     return this.post("/providers/remove", { name });

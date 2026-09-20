@@ -133,7 +133,10 @@ func mergedLegacyDeepSeekEntry(legacy []*ProviderEntry) ProviderEntry {
 		if p.ReasoningProtocol != "" && override.ReasoningProtocol == "" {
 			override.ReasoningProtocol = p.ReasoningProtocol
 		}
-		if len(override.SupportedEfforts) > 0 || override.ReasoningProtocol != "" {
+		if explicit, ok := p.modelOverrideForModel(model); ok {
+			mergeProviderModelOverride(&override, explicit)
+		}
+		if !modelOverrideEmpty(override) {
 			merged.ModelOverrides[model] = override
 		}
 	}

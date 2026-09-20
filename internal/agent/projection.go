@@ -358,6 +358,16 @@ func projectionValid(st CompactionState, msgs []provider.Message, transcriptVers
 	return projectionContentValid(st, msgs, transcriptVersion, fingerprint)
 }
 
+// projectionStructurallyUsable checks only the invariants required to splice a
+// projection with its canonical tail. Content fingerprints are deliberately
+// excluded: production may keep using the installed projection after reporting
+// a validation mismatch, but an empty body or an impossible boundary must stop
+// before modelVisibleFromProjection can build an unsafe request.
+func projectionStructurallyUsable(st CompactionState, total int) bool {
+	n := st.Projection.CoveredCount
+	return len(st.Projection.Messages) > 0 && n > 0 && n <= total
+}
+
 // projectionLineageOK reports whether the sidecar was written for the lineage
 // asking for it. A blank current key means the lineage is not known yet.
 func projectionLineageOK(st CompactionState, cacheKey string) bool {

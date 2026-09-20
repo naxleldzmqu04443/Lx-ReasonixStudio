@@ -29,6 +29,7 @@ interface Props {
   // about the same active task.
   runningIds: Set<string>;
   unreadIds: Set<string>;
+  sentIds: Set<string>;
   onRename: (path: string, title: string) => void;
   onError: (e: unknown) => void;
   // 打开项目这个动作归 App —— 首启那条横幅按的是同一个它。
@@ -112,7 +113,7 @@ export function draftRuntimesForWorkspace(
   return runtimes.filter((rt) => rt.root === root && !rt.sessionPath && !boundRuntimeIds.has(rt.id));
 }
 
-function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, onOpen, onFocus, onClose, liveIds, attentionIds, runningIds, unreadIds, onRename, onError, adder }: Props) {
+function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, onOpen, onFocus, onClose, liveIds, attentionIds, runningIds, unreadIds, sentIds, onRename, onError, adder }: Props) {
   const [busy, setBusy] = useState("");
   const [confirm, setConfirm] = useState("");
   // Renaming is a pencil, not a double-click: a single click already opens the
@@ -399,6 +400,7 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
                         data-live=""
                         data-running={runningIds.has(rt.id) ? "" : undefined}
                         data-unread={unreadIds.has(rt.id) ? "" : undefined}
+                        data-sent={sentIds.has(rt.id) ? "" : undefined}
                         onClick={() => onFocus(rt.id)}
                         title={t("新会话")}
                       >
@@ -452,6 +454,7 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
                         data-live={session.runtimeId ? "" : undefined}
                         data-running={session.runtimeId && runningIds.has(session.runtimeId) ? "" : undefined}
                         data-unread={session.runtimeId && unreadIds.has(session.runtimeId) ? "" : undefined}
+                        data-sent={session.runtimeId && sentIds.has(session.runtimeId) ? "" : undefined}
                         data-busy={busy === session.path ? "" : undefined}
                         onClick={() => void pick(ws, session)}
                         onMouseEnter={(ev) => showSessionTip(ev.currentTarget, session)}

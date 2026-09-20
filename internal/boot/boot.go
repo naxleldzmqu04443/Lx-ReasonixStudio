@@ -587,7 +587,11 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	// Register the full built-in inventory for use_capability dispatch. The
 	// provider-visible surface is narrowed later via SetProviderVisibleTools.
 	addBuiltins(reg, enabledBuiltins, writeRoots, bashSpec, bashTimeout, searchSpec, stderr, root, proxySpec, forbidReadRoots, readPathResolver, sessionGuard, managedConfig, opts.FileOverlay, opts.TerminalRunner, sessionTemp, fileWriteReceipt)
-	if !cfg.DesktopImageInputEnabled() {
+	// view_image returns pixels into the calling model's tool-result channel.
+	// Keeping it for a text-only model advertises an action whose visual result
+	// that model cannot consume. The global preference is necessary but the
+	// selected model's declared capability is authoritative.
+	if !cfg.DesktopImageInputEnabled() || !config.EffectiveVision(entry) {
 		reg.RemovePrefix("view_image")
 	}
 	if !cfg.DesktopShowImageEnabled() {

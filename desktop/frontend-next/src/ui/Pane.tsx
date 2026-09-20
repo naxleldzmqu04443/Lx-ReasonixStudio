@@ -52,6 +52,7 @@ interface Props {
   // conversation behind it is still working.
   onReport: (id: string, report: PaneReport) => void;
   onDraft: (id: string, hasText: boolean) => void;
+  onSent: () => void;
   imageInputEnabled: boolean;
   // Desktop wait-hint switch: with it on, wait cards time themselves live.
   waitHintEnabled?: boolean;
@@ -73,7 +74,7 @@ interface Props {
   onKeepHere: () => void;
 }
 
-function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, onReport, onDraft, imageInputEnabled, waitHintEnabled, onSessionChanged, pulse, findPulse, onSettings, needsProject, onOpenProject, onKeepHere }: Props) {
+function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, onReport, onDraft, onSent, imageInputEnabled, waitHintEnabled, onSessionChanged, pulse, findPulse, onSettings, needsProject, onOpenProject, onKeepHere }: Props) {
   const [s, dispatch] = useReducer(reduce, initialState);
   const [traj, trajDispatch] = useReducer(reduceTraj, initialTraj);
   const [status, setStatus] = useState<SessionStatus | null>(null);
@@ -404,6 +405,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
       try {
         if (steering) await port.steer(text);
         else await port.submit(text).then(refreshStatus);
+        onSent();
         return true;
       } catch (e) {
         dispatch({ kind: "__unsent", id } as never);
@@ -411,7 +413,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
         return false;
       }
     },
-    [port, s.running, refreshStatus, fail],
+    [port, s.running, refreshStatus, fail, onSent],
   );
 
   // Transcript rows are memoised on their item; a callback rebuilt every render

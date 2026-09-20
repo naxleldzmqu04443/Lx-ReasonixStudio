@@ -379,7 +379,7 @@ export function ViewImageLink({ path, displayPath, detail, occurrenceKey }: { pa
 		  setMenu(contextMenuAt(event));
 		}}>
           <svg viewBox="2 2 12 12" aria-hidden="true"><path d="M6.2 5.1 8 3.3a3 3 0 0 1 4.2 4.2l-2.3 2.3a3 3 0 0 1-4.2 0"/><path d="m9.8 10.9-1.8 1.8a3 3 0 0 1-4.2-4.2l2.3-2.3a3 3 0 0 1 4.2 0"/></svg>
-          <span>{t("查看图片")}</span>
+          <span data-search-body>{t("查看图片")}</span>
           <span className="view-image-sep">·</span>
           <span className="view-image-name">{info.name}</span>
         </button>

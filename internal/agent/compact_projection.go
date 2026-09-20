@@ -499,9 +499,9 @@ func (a *Agent) visibleInputForFold(state CompactionState, canonical []provider.
 
 func checkpointProjectionMessages(msgs []provider.Message, head int, kept, bodySuffix []provider.Message, summary string) []provider.Message {
 	projMsgs := make([]provider.Message, 0, head+1+len(kept)+len(bodySuffix))
-	projMsgs = append(projMsgs, msgs[:head]...)
+	projMsgs = append(projMsgs, withoutHistoricalImagePayloads(msgs[:head])...)
 	projMsgs = append(projMsgs, formatSummaryMessage(summary))
-	projMsgs = append(projMsgs, kept...)
+	projMsgs = append(projMsgs, withoutHistoricalImagePayloads(kept)...)
 	projMsgs = append(projMsgs, bodySuffix...)
 	return provider.ProjectionMessages(projMsgs)
 }

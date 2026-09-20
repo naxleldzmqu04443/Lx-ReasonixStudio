@@ -38,6 +38,7 @@ func (s *Server) registerProviderRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /providers/probe", s.probeProvider)
 	mux.HandleFunc("POST /providers/remove", s.removeProvider)
 	mux.HandleFunc("POST /providers/edit", s.editProvider)
+	mux.HandleFunc("POST /providers/model", s.editProviderModel)
 	mux.HandleFunc("POST /providers/websearch", s.setProviderWebSearch)
 	mux.HandleFunc("POST /providers/thinking", s.setProviderThinking)
 	s.registerProviderCheckRoutes(mux)

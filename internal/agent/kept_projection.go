@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -12,17 +13,16 @@ import (
 // byte it arrived with does: a failure keeps its diagnosis without its passing
 // noise.
 func (a *Agent) keptForProjection(m provider.Message) provider.Message {
-	if !failedExecution(m.ToolExecution) {
-		return m
+	if failedExecution(m.ToolExecution) {
+		// A recorded selection is a model's reading of this exact output, so it
+		// wins over the word list and the position floor, which only approximate it.
+		if sel := m.ToolExecution.DiagnosticLines; len(sel) > 0 {
+			m.Content = keepFromSelection(m.Content, sel)
+		} else {
+			m.Content = snipFailureTail(m.Content, recordedTailLines(m.ToolExecution))
+		}
 	}
-	// A recorded selection is a model's reading of this exact output, so it
-	// wins over the word list and the position floor, which only approximate it.
-	if sel := m.ToolExecution.DiagnosticLines; len(sel) > 0 {
-		m.Content = keepFromSelection(m.Content, sel)
-		return m
-	}
-	m.Content = snipFailureTail(m.Content, recordedTailLines(m.ToolExecution))
-	return m
+	return withoutHistoricalImagePayload(m)
 }
 
 // supersedeStandingState drops each standing-state block a later retained turn
@@ -30,6 +30,29 @@ func (a *Agent) keptForProjection(m provider.Message) provider.Message {
 // the same attributes: a short reminder must never displace the fuller
 // statement it points at, or the fold leaves the model following a dangling
 // reference. Newest-first, so the survivor is the newest of each variant.
+func withoutHistoricalImagePayload(m provider.Message) provider.Message {
+	count := len(m.Images)
+	if count == 0 {
+		return m
+	}
+	m.Images = nil
+	note := fmt.Sprintf("[Historical image payload omitted from the compacted projection: %d image(s). Originals remain in canonical session history; use the recorded visual/OCR findings.]", count)
+	if strings.TrimSpace(m.Content) == "" {
+		m.Content = note
+	} else {
+		m.Content = strings.TrimRight(m.Content, "\n") + "\n\n" + note
+	}
+	return m
+}
+
+func withoutHistoricalImagePayloads(msgs []provider.Message) []provider.Message {
+	out := make([]provider.Message, len(msgs))
+	for i, m := range msgs {
+		out[i] = withoutHistoricalImagePayload(m)
+	}
+	return out
+}
+
 func supersedeStandingState(kept []provider.Message) []provider.Message {
 	seen := make(map[string]bool)
 	drop := func(tag, opening string) bool {

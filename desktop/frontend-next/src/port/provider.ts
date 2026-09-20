@@ -55,6 +55,23 @@ export interface ProviderModelLimits {
   compactRatio?: number;
 }
 
+// One model's settings have their own persistence boundary. Sending this patch
+// must not commit or overwrite unrelated drafts in the outer provider editor.
+export interface ProviderModelEdit extends ProviderModelLimits {
+  name: string;
+  model: string;
+  // Explicitly carries the switch state. A zero ratio alone is too easy to
+  // confuse with a stale/empty field and used to make a checked override vanish.
+  customCompaction: boolean;
+  vision: boolean;
+}
+
+export interface ProviderModelSaved extends ProviderModelLimits {
+  model: string;
+  customCompaction: boolean;
+  vision: boolean;
+}
+
 // One wire format a source may be saved as, as the kernel declares it. The
 // list is the kernel's and the words for it are ours: no label rides along.
 export interface Protocol {

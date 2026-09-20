@@ -23,6 +23,7 @@ const (
 	previewClassStyle       = 0x0001 | 0x0002 | 0x0008 // CS_VREDRAW | CS_HREDRAW | CS_DBLCLKS
 	previewWindowStyle      = 0x00CF0000               // WS_OVERLAPPEDWINDOW
 	previewWindowExStyle    = 0x00040000 | 0x00080000  // WS_EX_APPWINDOW | WS_EX_LAYERED
+	previewLayeredAlpha     = 0x00000002               // LWA_ALPHA
 	previewShowNormal       = 5
 	previewUseDefault       = 0x80000000
 	previewArrowCursor      = 32512
@@ -33,6 +34,7 @@ const (
 	previewWMClose          = 0x0010
 	previewWMEraseBkgnd     = 0x0014
 	previewWMKeyDown        = 0x0100
+	previewWMTimer          = 0x0113
 	previewWMMouseMove      = 0x0200
 	previewWMLButtonDown    = 0x0201
 	previewWMLButtonUp      = 0x0202
@@ -41,6 +43,9 @@ const (
 	previewWMMouseWheel     = 0x020A
 	previewWMAppImageLoaded = 0x8001
 	previewVKescape         = 0x1B
+	previewFadeTimerID      = 1
+	previewFadeIntervalMS   = 16
+	previewFadeSteps        = 5
 	previewIDCcopyImage     = 1
 	previewIDCcopyAddress   = 2
 	previewMFString         = 0x0000
@@ -55,11 +60,10 @@ const (
 	previewSRCCopy          = 0x00CC0020
 	previewStretchHalftone  = 4
 	previewDwmDarkMode      = 20
-	previewLWAAlpha         = 0x00000002
-	previewWindowAlpha      = 232
 	previewBackgroundR      = 18
 	previewBackgroundG      = 20
 	previewBackgroundB      = 24
+	previewBackgroundAlpha  = 255
 )
 
 type previewPoint struct {
@@ -144,6 +148,7 @@ type nativePreviewWindow struct {
 	dragging bool
 	lastX    int32
 	lastY    int32
+	fadeStep int
 	closed   atomic.Bool
 }
 
@@ -152,51 +157,57 @@ var (
 	previewGDI32  = windows.NewLazySystemDLL("gdi32.dll")
 	previewDWMAPI = windows.NewLazySystemDLL("dwmapi.dll")
 
-	procPreviewRegisterClassExW       = previewUser32.NewProc("RegisterClassExW")
-	procPreviewCreateWindowExW        = previewUser32.NewProc("CreateWindowExW")
-	procPreviewDefWindowProcW         = previewUser32.NewProc("DefWindowProcW")
-	procPreviewDestroyWindow          = previewUser32.NewProc("DestroyWindow")
-	procPreviewShowWindow             = previewUser32.NewProc("ShowWindow")
-	procPreviewUpdateWindow           = previewUser32.NewProc("UpdateWindow")
-	procPreviewGetMessageW            = previewUser32.NewProc("GetMessageW")
-	procPreviewTranslateMessage       = previewUser32.NewProc("TranslateMessage")
-	procPreviewDispatchMessageW       = previewUser32.NewProc("DispatchMessageW")
-	procPreviewPostQuitMessage        = previewUser32.NewProc("PostQuitMessage")
-	procPreviewPostMessageW           = previewUser32.NewProc("PostMessageW")
-	procPreviewInvalidateRect         = previewUser32.NewProc("InvalidateRect")
-	procPreviewBeginPaint             = previewUser32.NewProc("BeginPaint")
-	procPreviewEndPaint               = previewUser32.NewProc("EndPaint")
-	procPreviewGetClientRect          = previewUser32.NewProc("GetClientRect")
-	procPreviewFillRect               = previewUser32.NewProc("FillRect")
-	procPreviewLoadCursorW            = previewUser32.NewProc("LoadCursorW")
-	procPreviewSetCapture             = previewUser32.NewProc("SetCapture")
-	procPreviewReleaseCapture         = previewUser32.NewProc("ReleaseCapture")
-	procPreviewCreatePopupMenu        = previewUser32.NewProc("CreatePopupMenu")
-	procPreviewAppendMenuW            = previewUser32.NewProc("AppendMenuW")
-	procPreviewTrackPopupMenu         = previewUser32.NewProc("TrackPopupMenu")
-	procPreviewDestroyMenu            = previewUser32.NewProc("DestroyMenu")
-	procPreviewClientToScreen         = previewUser32.NewProc("ClientToScreen")
-	procPreviewSetLayeredAlpha        = previewUser32.NewProc("SetLayeredWindowAttributes")
-	procPreviewSetBkMode              = previewGDI32.NewProc("SetBkMode")
-	procPreviewSetTextColor           = previewGDI32.NewProc("SetTextColor")
-	procPreviewCreateSolidBrush       = previewGDI32.NewProc("CreateSolidBrush")
-	procPreviewCreateCompatibleDC     = previewGDI32.NewProc("CreateCompatibleDC")
-	procPreviewCreateCompatibleBitmap = previewGDI32.NewProc("CreateCompatibleBitmap")
-	procPreviewSelectObject           = previewGDI32.NewProc("SelectObject")
-	procPreviewBitBlt                 = previewGDI32.NewProc("BitBlt")
-	procPreviewDeleteDC               = previewGDI32.NewProc("DeleteDC")
-	procPreviewDeleteObject           = previewGDI32.NewProc("DeleteObject")
-	procPreviewSetStretchMode         = previewGDI32.NewProc("SetStretchBltMode")
-	procPreviewStretchDIBits          = previewGDI32.NewProc("StretchDIBits")
-	procPreviewDrawTextW              = previewUser32.NewProc("DrawTextW")
-	procPreviewDwmSetAttribute        = previewDWMAPI.NewProc("DwmSetWindowAttribute")
+	procPreviewRegisterClassExW   = previewUser32.NewProc("RegisterClassExW")
+	procPreviewCreateWindowExW    = previewUser32.NewProc("CreateWindowExW")
+	procPreviewDefWindowProcW     = previewUser32.NewProc("DefWindowProcW")
+	procPreviewDestroyWindow      = previewUser32.NewProc("DestroyWindow")
+	procPreviewShowWindow         = previewUser32.NewProc("ShowWindow")
+	procPreviewUpdateWindow       = previewUser32.NewProc("UpdateWindow")
+	procPreviewBringWindowToTop   = previewUser32.NewProc("BringWindowToTop")
+	procPreviewSetForeground      = previewUser32.NewProc("SetForegroundWindow")
+	procPreviewSetActiveWindow    = previewUser32.NewProc("SetActiveWindow")
+	procPreviewSetLayeredAttrs    = previewUser32.NewProc("SetLayeredWindowAttributes")
+	procPreviewSetTimer           = previewUser32.NewProc("SetTimer")
+	procPreviewKillTimer          = previewUser32.NewProc("KillTimer")
+	procPreviewGetMessageW        = previewUser32.NewProc("GetMessageW")
+	procPreviewTranslateMessage   = previewUser32.NewProc("TranslateMessage")
+	procPreviewDispatchMessageW   = previewUser32.NewProc("DispatchMessageW")
+	procPreviewPostQuitMessage    = previewUser32.NewProc("PostQuitMessage")
+	procPreviewPostMessageW       = previewUser32.NewProc("PostMessageW")
+	procPreviewInvalidateRect     = previewUser32.NewProc("InvalidateRect")
+	procPreviewBeginPaint         = previewUser32.NewProc("BeginPaint")
+	procPreviewEndPaint           = previewUser32.NewProc("EndPaint")
+	procPreviewGetClientRect      = previewUser32.NewProc("GetClientRect")
+	procPreviewFillRect           = previewUser32.NewProc("FillRect")
+	procPreviewLoadCursorW        = previewUser32.NewProc("LoadCursorW")
+	procPreviewSetCapture         = previewUser32.NewProc("SetCapture")
+	procPreviewReleaseCapture     = previewUser32.NewProc("ReleaseCapture")
+	procPreviewCreatePopupMenu    = previewUser32.NewProc("CreatePopupMenu")
+	procPreviewAppendMenuW        = previewUser32.NewProc("AppendMenuW")
+	procPreviewTrackPopupMenu     = previewUser32.NewProc("TrackPopupMenu")
+	procPreviewDestroyMenu        = previewUser32.NewProc("DestroyMenu")
+	procPreviewClientToScreen     = previewUser32.NewProc("ClientToScreen")
+	procPreviewSetBkMode          = previewGDI32.NewProc("SetBkMode")
+	procPreviewSetTextColor       = previewGDI32.NewProc("SetTextColor")
+	procPreviewCreateSolidBrush   = previewGDI32.NewProc("CreateSolidBrush")
+	procPreviewCreateCompatibleDC = previewGDI32.NewProc("CreateCompatibleDC")
+	procPreviewCreateDIBSection   = previewGDI32.NewProc("CreateDIBSection")
+	procPreviewSelectObject       = previewGDI32.NewProc("SelectObject")
+	procPreviewBitBlt             = previewGDI32.NewProc("BitBlt")
+	procPreviewDeleteDC           = previewGDI32.NewProc("DeleteDC")
+	procPreviewDeleteObject       = previewGDI32.NewProc("DeleteObject")
+	procPreviewSetStretchMode     = previewGDI32.NewProc("SetStretchBltMode")
+	procPreviewStretchDIBits      = previewGDI32.NewProc("StretchDIBits")
+	procPreviewDrawTextW          = previewUser32.NewProc("DrawTextW")
+	procPreviewDwmSetAttribute    = previewDWMAPI.NewProc("DwmSetWindowAttribute")
 
-	previewClassOnce sync.Once
-	previewClassErr  error
-	previewClassName *uint16
-	previewWndProc   uintptr
-	previewWindows   sync.Map // HWND -> *nativePreviewWindow
-	previewCascade   atomic.Uint32
+	previewClassOnce  sync.Once
+	previewClassErr   error
+	previewClassName  *uint16
+	previewWndProc    uintptr
+	previewClassBrush uintptr
+	previewWindows    sync.Map // HWND -> *nativePreviewWindow
+	previewCascade    atomic.Uint32
 )
 
 // openNativeImagePreview creates a real top-level window inside ReasonixStudio.
@@ -227,14 +238,20 @@ func ensurePreviewWindowClass() error {
 			return
 		}
 		cursor, _, _ := procPreviewLoadCursorW.Call(0, previewArrowCursor)
+		previewClassBrush, _, callErr = procPreviewCreateSolidBrush.Call(previewColor(previewBackgroundR, previewBackgroundG, previewBackgroundB))
+		if previewClassBrush == 0 {
+			previewClassErr = fmt.Errorf("create image preview background brush: %w", callErr)
+			return
+		}
 		previewWndProc = syscall.NewCallback(nativePreviewWndProc)
 		class := previewWndClassEx{
-			Size:      uint32(unsafe.Sizeof(previewWndClassEx{})),
-			Style:     previewClassStyle,
-			WndProc:   previewWndProc,
-			Instance:  instance,
-			Cursor:    cursor,
-			ClassName: previewClassName,
+			Size:       uint32(unsafe.Sizeof(previewWndClassEx{})),
+			Style:      previewClassStyle,
+			WndProc:    previewWndProc,
+			Instance:   instance,
+			Cursor:     cursor,
+			Background: previewClassBrush,
+			ClassName:  previewClassName,
 		}
 		if atom, _, registerErr := procPreviewRegisterClassExW.Call(uintptr(unsafe.Pointer(&class))); atom == 0 {
 			previewClassErr = fmt.Errorf("register image preview window: %w", registerErr)
@@ -283,11 +300,27 @@ func runNativeImagePreview(path, title string, ready chan<- error) {
 	state := &nativePreviewWindow{path: path, title: title, hwnd: hwnd, zoom: 1}
 	previewWindows.Store(hwnd, state)
 	applyPreviewWindowAppearance(hwnd)
-	// Paint the first dark frame while the window is still hidden. Showing first
-	// exposed the uninitialised surface as a white flash.
-	procPreviewInvalidateRect.Call(hwnd, 0, 0)
-	procPreviewUpdateWindow.Call(hwnd)
+	// A layered window starts fully invisible. Show it so Windows creates the
+	// real client surface, synchronously paint that surface dark, then reveal it
+	// at full opacity. Painting a hidden window did not guarantee that DWM had a
+	// frame ready and could expose its default white backing for one refresh.
+	procPreviewSetLayeredAttrs.Call(hwnd, 0, 0, previewLayeredAlpha)
 	procPreviewShowWindow.Call(hwnd, previewShowNormal)
+	procPreviewInvalidateRect.Call(hwnd, 0, 1)
+	procPreviewUpdateWindow.Call(hwnd)
+	// This is a one-time activation, not an owner/topmost relationship. The
+	// preview opens above the Studio window that launched it, then remains a
+	// normal independent window so clicking Studio can move focus back without
+	// closing the preview or leaving it pinned over the application.
+	procPreviewBringWindowToTop.Call(hwnd)
+	procPreviewSetForeground.Call(hwnd)
+	procPreviewSetActiveWindow.Call(hwnd)
+	// Fade the fully-painted window in over five compositor-only frames. The
+	// timer runs on this window's UI thread, so no sleep can stall its message
+	// pump or the main Studio window.
+	if timer, _, _ := procPreviewSetTimer.Call(hwnd, previewFadeTimerID, previewFadeIntervalMS, 0); timer == 0 {
+		procPreviewSetLayeredAttrs.Call(hwnd, 0, 255, previewLayeredAlpha)
+	}
 	ready <- nil
 
 	go state.load()
@@ -305,10 +338,6 @@ func runNativeImagePreview(path, title string, ready chan<- error) {
 func applyPreviewWindowAppearance(hwnd uintptr) {
 	dark := int32(1)
 	procPreviewDwmSetAttribute.Call(hwnd, previewDwmDarkMode, uintptr(unsafe.Pointer(&dark)), unsafe.Sizeof(dark))
-	// Match the previous viewer's translucent dark frame without launching WPF.
-	// Alpha is applied before the first ShowWindow, so there is no opaque/white
-	// transition while the compositor attaches the independent window.
-	procPreviewSetLayeredAlpha.Call(hwnd, 0, previewWindowAlpha, previewLWAAlpha)
 
 	module, _, _ := procGetModuleHandleW.Call(0)
 	if module == 0 {
@@ -395,13 +424,39 @@ func nativePreviewWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) 
 		return 0
 	case previewWMDestroy:
 		window.closed.Store(true)
+		procPreviewKillTimer.Call(hwnd, previewFadeTimerID)
 		previewWindows.Delete(hwnd)
 		procPreviewPostQuitMessage.Call(0)
 		return 0
 	case previewWMEraseBkgnd:
-		return 1
+		// Returning 1 without drawing left the newly-created DWM client surface
+		// untouched, which is white. Always make the erase itself a dark frame;
+		// WM_PAINT will replace it atomically with the buffered image frame.
+		if wParam != 0 && previewClassBrush != 0 {
+			var rect previewRect
+			procPreviewGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&rect)))
+			procPreviewFillRect.Call(wParam, uintptr(unsafe.Pointer(&rect)), previewClassBrush)
+			return 1
+		}
+		return 0
 	case previewWMPaint:
 		window.paint()
+		return 0
+	case previewWMTimer:
+		if wParam != previewFadeTimerID {
+			break
+		}
+		window.fadeStep++
+		progress := math.Min(1, float64(window.fadeStep)/previewFadeSteps)
+		// Smoothstep starts and ends gently, avoiding both a hard pop and a
+		// sluggish tail at the end of the roughly 80 ms reveal.
+		eased := progress * progress * (3 - 2*progress)
+		alpha := uintptr(math.Round(255 * eased))
+		procPreviewSetLayeredAttrs.Call(hwnd, 0, alpha, previewLayeredAlpha)
+		if window.fadeStep >= previewFadeSteps {
+			procPreviewKillTimer.Call(hwnd, previewFadeTimerID)
+			procPreviewSetLayeredAttrs.Call(hwnd, 0, 255, previewLayeredAlpha)
+		}
 		return 0
 	case previewWMSize, previewWMAppImageLoaded:
 		window.clampPan()
@@ -495,18 +550,33 @@ func (window *nativePreviewWindow) paint() {
 		return
 	}
 
-	// Compose the complete frame off-screen, then present it with one BitBlt.
-	// Painting the background and scaled image separately on the window DC made
-	// every wheel/drag frame expose the cleared background in between.
+	// Compose one opaque BGRA frame off-screen. A single BitBlt avoids
+	// intermediate clear/image frames while dragging and zooming.
 	drawDC := hdc
 	bufferDC, _, _ := procPreviewCreateCompatibleDC.Call(hdc)
 	bufferBitmap := uintptr(0)
 	oldBitmap := uintptr(0)
+	bufferBits := uintptr(0)
 	if bufferDC != 0 {
-		bufferBitmap, _, _ = procPreviewCreateCompatibleBitmap.Call(hdc, uintptr(clientW), uintptr(clientH))
-		if bufferBitmap != 0 {
+		bufferInfo := previewBitmapInfo{Header: previewBitmapInfoHeader{
+			Size:  uint32(unsafe.Sizeof(previewBitmapInfoHeader{})),
+			Width: int32(clientW), Height: -int32(clientH), Planes: 1, BitCount: 32,
+			SizeImage: uint32(clientW * clientH * 4),
+		}}
+		bufferBitmap, _, _ = procPreviewCreateDIBSection.Call(
+			hdc, uintptr(unsafe.Pointer(&bufferInfo)), previewDIBRGBColors,
+			uintptr(unsafe.Pointer(&bufferBits)), 0, 0,
+		)
+		if bufferBitmap != 0 && bufferBits != 0 {
 			oldBitmap, _, _ = procPreviewSelectObject.Call(bufferDC, bufferBitmap)
 			drawDC = bufferDC
+			frame := unsafe.Slice((*byte)(unsafe.Pointer(bufferBits)), clientW*clientH*4)
+			for offset := 0; offset < len(frame); offset += 4 {
+				frame[offset+0] = previewBackgroundB
+				frame[offset+1] = previewBackgroundG
+				frame[offset+2] = previewBackgroundR
+				frame[offset+3] = previewBackgroundAlpha
+			}
 		}
 	}
 	if drawDC != hdc {
@@ -516,14 +586,15 @@ func (window *nativePreviewWindow) paint() {
 			procPreviewDeleteObject.Call(bufferBitmap)
 			procPreviewDeleteDC.Call(bufferDC)
 		}()
-	} else if bufferDC != 0 {
-		procPreviewDeleteDC.Call(bufferDC)
-	}
-
-	brush, _, _ := procPreviewCreateSolidBrush.Call(previewColor(previewBackgroundR, previewBackgroundG, previewBackgroundB))
-	if brush != 0 {
-		procPreviewFillRect.Call(drawDC, uintptr(unsafe.Pointer(&rect)), brush)
-		procPreviewDeleteObject.Call(brush)
+	} else {
+		if bufferDC != 0 {
+			procPreviewDeleteDC.Call(bufferDC)
+		}
+		brush, _, _ := procPreviewCreateSolidBrush.Call(previewColor(previewBackgroundR, previewBackgroundG, previewBackgroundB))
+		if brush != 0 {
+			procPreviewFillRect.Call(drawDC, uintptr(unsafe.Pointer(&rect)), brush)
+			procPreviewDeleteObject.Call(brush)
+		}
 	}
 
 	window.mu.RLock()

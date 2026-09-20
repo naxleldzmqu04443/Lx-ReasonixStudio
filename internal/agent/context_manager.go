@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"reasonix/internal/event"
 	"reasonix/internal/provider"
 )
 
@@ -67,13 +68,19 @@ func (m ContextManager) prepareOnce(ctx context.Context, policy ContextPreparePo
 	if a == nil || a.sess.conversation == nil {
 		return PreparedContext{}, nil
 	}
+	if err := m.projectionStructureError(); err != nil {
+		a.svc.sink.Emit(event.Event{
+			Kind: event.Notice, Level: event.LevelWarn,
+			Text: "投影结构异常，已停止当前轮次。", Detail: err.Error(),
+		})
+		return PreparedContext{}, err
+	}
 	visible := a.modelVisibleMessages()
 	// Threshold uses the stable pre-interceptor request shape (messages + tools
 	// + role projection). Extension interceptors run only on the real sampling
 	// request so side-effecting plugins are not double-invoked; if they expand
 	// the prompt past the hard ceiling, overflow recovery still fires.
 	est := a.estimatedVisibleRequestTokens(visible)
-	ownEst := est // before an observation that may count provider-injected content
 	prepared := PreparedContext{
 		Messages:          append([]provider.Message(nil), visible...),
 		InputTokens:       est,
@@ -95,15 +102,15 @@ func (m ContextManager) prepareOnce(ctx context.Context, policy ContextPreparePo
 		}
 		if pruned {
 			prepared = m.currentPrepared()
-			visible, est, ownEst = prepared.Messages, prepared.InputTokens, prepared.InputTokens
+			visible, est = prepared.Messages, prepared.InputTokens
 		}
 	}
 	inputHash := a.contextMaintenanceInputHash(visible)
 	if blocked, reason := a.contextMaintenanceBlocked(inputHash); blocked && policy.Trigger != CompactionTriggerManual {
-		if policy.Trigger == CompactionTriggerOverflow || est >= hard {
-			return PreparedContext{}, fmt.Errorf("%w: %s", ErrCompactionRequired, reason)
+		if est < fold && policy.Trigger != CompactionTriggerOverflow {
+			return prepared, nil
 		}
-		return prepared, nil
+		return m.stopForCompactionFailure(reason, fmt.Errorf("%w: %s", ErrCompactionRequired, reason))
 	}
 	// One user trigger. Overflow is a one-shot physical recovery path only.
 	forceFold := policy.Force || policy.Trigger == CompactionTriggerManual || policy.Trigger == CompactionTriggerOverflow || est >= hard
@@ -111,10 +118,32 @@ func (m ContextManager) prepareOnce(ctx context.Context, policy ContextPreparePo
 		return prepared, nil
 	}
 
-	return m.foldContext(ctx, prepared, policy, inputHash, est, ownEst, fold, hard, forceFold)
+	return m.foldContext(ctx, prepared, policy, inputHash, est, fold, hard, forceFold)
 }
 
-func (m ContextManager) foldContext(ctx context.Context, prepared PreparedContext, policy ContextPreparePolicy, inputHash string, est, ownEst, fold, hard int, forceFold bool) (PreparedContext, error) {
+func (m ContextManager) projectionStructureError() error {
+	a := m.agent
+	canonical, _ := a.sess.conversation.snapshotMessagesVersion()
+	a.sess.compactionMu.Lock()
+	st := a.sess.compactionState
+	key := a.currentPromptCacheKeyLocked()
+	a.sess.compactionMu.Unlock()
+	if len(st.Projection.Messages) == 0 {
+		if st.Projection.CoveredCount != 0 || st.Projection.ProjectionVersion != 0 {
+			return fmt.Errorf("context projection body is missing (version=%d covered=%d)", st.Projection.ProjectionVersion, st.Projection.CoveredCount)
+		}
+		return nil
+	}
+	if !projectionStructurallyUsable(st, len(canonical)) {
+		return fmt.Errorf("context projection boundary is invalid (covered=%d canonical=%d)", st.Projection.CoveredCount, len(canonical))
+	}
+	if !projectionLineageOK(st, key) {
+		return fmt.Errorf("context projection lineage does not match the active session/model")
+	}
+	return nil
+}
+
+func (m ContextManager) foldContext(ctx context.Context, prepared PreparedContext, policy ContextPreparePolicy, inputHash string, est, fold, hard int, forceFold bool) (PreparedContext, error) {
 	a := m.agent
 	// Where this function would answer ErrCompactionRequired, the fold is the
 	// only way out and a failed summary must degrade rather than strand the turn.
@@ -133,14 +162,11 @@ func (m ContextManager) foldContext(ctx context.Context, prepared PreparedContex
 			return PreparedContext{}, err
 		}
 		if errors.Is(err, errCompressStaleContext) && policy.Trigger != CompactionTriggerManual {
-			// Transcript changed during the summary call: discard the candidate
-			// and block this generation so we do not pay for a second summary.
+			// Transcript changed during the summary call: discard the candidate,
+			// block this generation, and stop instead of sending the full view.
 			reason := "context changed during summary; automatic retry blocked for this generation"
 			a.recordContextMaintenanceBlocked(inputHash, policy.Trigger, "summary", reason)
-			if policy.Trigger == CompactionTriggerOverflow || est >= hard {
-				return PreparedContext{}, fmt.Errorf("%w: %s", ErrCompactionRequired, reason)
-			}
-			return prepared, nil
+			return m.stopForCompactionFailure(reason, err)
 		}
 		status := "failed"
 		if errors.Is(err, errSummaryOutputTruncated) || errors.Is(err, errCheckpointRejected) {
@@ -151,16 +177,7 @@ func (m ContextManager) foldContext(ctx context.Context, prepared PreparedContex
 		if policy.Trigger == CompactionTriggerManual {
 			return PreparedContext{}, err
 		}
-		if policy.Trigger == CompactionTriggerOverflow || est >= hard {
-			// The overflow may not be ours to fold: refusing sends no request, so
-			// the observation never updates and every later turn decides the same.
-			// When our own transcript fits, let the provider rule instead.
-			if ownEst < hard {
-				return prepared, nil
-			}
-			return PreparedContext{}, fmt.Errorf("%w: %w", ErrCompactionRequired, err)
-		}
-		return prepared, nil
+		return m.stopForCompactionFailure(reason, err)
 	}
 	if outcome == CompactionNoop {
 		canonical, _ := a.sess.conversation.snapshotMessagesVersion()
@@ -198,6 +215,17 @@ func (m ContextManager) foldContext(ctx context.Context, prepared PreparedContex
 	}
 	a.resetCompactionFailures()
 	return result, nil
+}
+
+func (m ContextManager) stopForCompactionFailure(reason string, cause error) (PreparedContext, error) {
+	if cause == nil {
+		cause = errors.New(reason)
+	}
+	m.agent.svc.sink.Emit(event.Event{
+		Kind: event.Notice, Level: event.LevelWarn,
+		Text: "压缩失败，已停止当前轮次。", Detail: reason,
+	})
+	return PreparedContext{}, cause
 }
 
 func (m ContextManager) currentPrepared() PreparedContext {

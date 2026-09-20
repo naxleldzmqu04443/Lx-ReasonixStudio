@@ -43,6 +43,9 @@ interface Props {
   port: AgentPort | null;
   status: SessionStatus | null;
   title?: string;
+  // This path belongs to the same runtime as port. Do not infer it from the
+  // asynchronously reported status or an export can inherit the previous tab.
+  sessionPath?: string;
   steer: number;
   theme: string;
   onTheme: (t: string) => void;
@@ -53,7 +56,7 @@ interface Props {
   onFind: () => void;
 }
 
-export function Chrome({ port, status, title, steer, theme, onTheme, onSettings, onChanged, account, onFind }: Props) {
+export function Chrome({ port, status, title, sessionPath, steer, theme, onTheme, onSettings, onChanged, account, onFind }: Props) {
   const root = status?.workspaceRoot || status?.cwd || "";
   const project = root ? base(root) : "—";
   // Only for the "隔离" tag: the folder list and the switch itself moved to the
@@ -72,7 +75,7 @@ export function Chrome({ port, status, title, steer, theme, onTheme, onSettings,
   const [savedAt, setSavedAt] = useState(false);
   const exportSession = () => {
     if (!port || savedAt) return;
-    const name = (sessionName(title, status?.sessionPath) || "session").replace(/[\/:*?"<>|]+/g, "_");
+    const name = (sessionName(title, sessionPath) || "session").replace(/[\/:*?"<>|]+/g, "_");
     port.history()
       .then((msgs) => port.saveText(`${name}.md`, sessionMarkdown(name, msgs)))
       .then((to) => {
@@ -95,7 +98,7 @@ export function Chrome({ port, status, title, steer, theme, onTheme, onSettings,
           {t("隔离")}
         </span>
         <span className="crumbsep">/</span>
-        <b title={status?.sessionPath}>{sessionName(title, status?.sessionPath)}</b>
+        <b title={sessionPath}>{sessionName(title, sessionPath)}</b>
         <span className="crumbsep">·</span>
         <span className="goal">{status?.goal || t("交待一个任务")}</span>
       </div>

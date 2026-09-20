@@ -2209,6 +2209,8 @@ type legacyDeepSeekModelFields struct {
 	contextWindow        int
 	maxOutputTokensSet   bool
 	maxOutputTokens      int
+	compactRatioSet      bool
+	compactRatio         float64
 	priceSet             bool
 	price                *provider.Pricing
 	reasoningProtocolSet bool
@@ -2299,6 +2301,10 @@ func legacyDeepSeekModelFieldProjection(entry *ProviderEntry, model string) (leg
 			out.maxOutputTokensSet = true
 			out.maxOutputTokens = override.MaxOutputTokens
 		}
+		if override.CompactRatio >= 0.1 && override.CompactRatio <= 0.9 {
+			out.compactRatioSet = true
+			out.compactRatio = override.CompactRatio
+		}
 		if strings.TrimSpace(override.ReasoningProtocol) != "" {
 			out.reasoningProtocolSet = true
 			out.reasoningProtocol = strings.TrimSpace(override.ReasoningProtocol)
@@ -2314,7 +2320,7 @@ func legacyDeepSeekModelFieldProjection(entry *ProviderEntry, model string) (leg
 			out.vision = *override.Vision
 		}
 	}
-	return out, listed || out.contextWindowSet || out.maxOutputTokensSet || out.priceSet ||
+	return out, listed || out.contextWindowSet || out.maxOutputTokensSet || out.compactRatioSet || out.priceSet ||
 		out.reasoningProtocolSet || out.supportedEffortsSet || out.defaultEffortSet || out.visionSet
 }
 
@@ -2330,6 +2336,7 @@ func pricingForModelKey(prices map[string]*provider.Pricing, model string) (*pro
 func legacyDeepSeekModelFieldProjectionsCompatible(a, b legacyDeepSeekModelFields) bool {
 	return (!a.contextWindowSet || !b.contextWindowSet || a.contextWindow == b.contextWindow) &&
 		(!a.maxOutputTokensSet || !b.maxOutputTokensSet || a.maxOutputTokens == b.maxOutputTokens) &&
+		(!a.compactRatioSet || !b.compactRatioSet || a.compactRatio == b.compactRatio) &&
 		(!a.priceSet || !b.priceSet || reflect.DeepEqual(a.price, b.price)) &&
 		(!a.reasoningProtocolSet || !b.reasoningProtocolSet || a.reasoningProtocol == b.reasoningProtocol) &&
 		(!a.supportedEffortsSet || !b.supportedEffortsSet || slices.Equal(a.supportedEfforts, b.supportedEfforts)) &&
@@ -2425,6 +2432,9 @@ func mergeProviderModelOverride(dst *ProviderModelOverride, src ProviderModelOve
 	}
 	if src.MaxOutputTokens != 0 {
 		dst.MaxOutputTokens = src.MaxOutputTokens
+	}
+	if src.CompactRatio >= 0.1 && src.CompactRatio <= 0.9 {
+		dst.CompactRatio = src.CompactRatio
 	}
 }
 

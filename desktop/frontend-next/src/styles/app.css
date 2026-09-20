@@ -4011,11 +4011,12 @@
   .ptab-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis }
   .ptab-x { margin-left: auto }
   .ptab-ws { flex: none; font: var(--w-reg) var(--font-caption) var(--mono); color: var(--ghost) }
-  .ptab .pip { flex: none; background: var(--ghost) }
-  /* 后台那个也在跑，页签上得看得出来 */
+  .ptab .pip { flex: none; background: var(--ghost); box-shadow: none; animation: none }
+  /* 优先级：工作中蓝色闪烁 > 后台未读绿色 > 当前橙色 > 本次已发送蓝色 > 未发送灰色。 */
   .ptab[data-run="running"] .pip { background: var(--net); animation: tick 1.6s ease-in-out infinite }
-  .ptab[data-run="halt"] .pip { background: var(--accent) }
-  .ptab[data-run="done"] .pip { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ok) }
+  .ptab[data-sent] .pip { background: var(--net) }
+  .ptab[data-unread]:not([aria-selected="true"]):not([data-run="running"]) .pip { background: var(--ok); box-shadow: none; animation: none }
+  .ptab[aria-selected="true"]:not([data-run="running"]) .pip { background: var(--accent); box-shadow: none; animation: none }
   .ptab-x {
     flex: none; width: 17px; height: 17px; display: grid; place-items: center;
     border: 0; border-radius: var(--r-xs); background: transparent; color: var(--ghost);
@@ -4099,13 +4100,13 @@
   .sessrow[data-live] { color: var(--muted) }
   .sessrow[data-on] { --row-bg: var(--overlay); background: var(--row-bg); border-left-color: var(--net); color: var(--text) }
   .sessrow[data-busy] { opacity: .55; pointer-events: none }
-  .sessrow .pip { flex: none; opacity: .35 }
-  .sessrow[data-live] .pip { opacity: 1; background: var(--net) }
-  .sessrow[data-unread] .pip { opacity: 1; background: var(--ok); animation: none }
+  .sessrow .pip { flex: none; opacity: .35; background: var(--ghost); animation: none }
+  .sessrow[data-sent] .pip { opacity: 1; background: var(--net) }
+  .sessrow[data-unread]:not([data-on]):not([data-running]) .pip { opacity: 1; background: var(--ok); animation: none }
   /* Every running pane pulses blue, including work continuing behind another
      tab. Completion changes it to steady green until that pane is viewed. */
   .sessrow[data-running] .pip { opacity: 1; background: var(--net); animation: tick 1.6s ease-in-out infinite }
-  .app[data-run="halt"] .sessrow[data-on]:not([data-unread]) .pip { background: var(--net); opacity: 1 }
+  .sessrow[data-on]:not([data-running]) .pip { background: var(--accent); opacity: 1; animation: none }
   .sesstitle {
     flex: 1; min-width: 0; overflow: hidden; white-space: nowrap;
     -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - var(--row-action-mask)), transparent 100%);

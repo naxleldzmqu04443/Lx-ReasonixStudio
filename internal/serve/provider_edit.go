@@ -3,6 +3,7 @@ package serve
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -148,6 +149,121 @@ func (s *Server) editProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// editProviderModel persists one model row without committing the outer
+// connection editor's drafts. The dialog owns this boundary: once this returns,
+// the override is on disk and the active runtime has been rebuilt from it.
+func (s *Server) editProviderModel(w http.ResponseWriter, r *http.Request) {
+	if !s.grants.providerEdit {
+		refuse(w, http.StatusForbidden, "provider.editing_disabled", "provider editing is not enabled on this server", nil)
+		return
+	}
+	var body struct {
+		Name             string  `json:"name"`
+		Model            string  `json:"model"`
+		ContextWindow    int     `json:"contextWindow"`
+		MaxOutputTokens  int     `json:"maxOutputTokens"`
+		CompactRatio     float64 `json:"compactRatio"`
+		CustomCompaction *bool   `json:"customCompaction"`
+		Vision           bool    `json:"vision"`
+	}
+	if !decodeProviderBody(w, r, &body) {
+		return
+	}
+	name, model := strings.TrimSpace(body.Name), strings.TrimSpace(body.Model)
+	if name == "" || model == "" {
+		refuse(w, http.StatusBadRequest, "provider.model_required", "provider and model are required", nil)
+		return
+	}
+	if body.ContextWindow < 0 {
+		refuse(w, http.StatusBadRequest, "provider.bad_context_window", "context window cannot be negative", nil)
+		return
+	}
+	if body.MaxOutputTokens < -1 {
+		refuse(w, http.StatusBadRequest, "provider.bad_max_output", "maximum output tokens must be -1, 0, or a positive number", nil)
+		return
+	}
+	customCompaction := body.CompactRatio != 0
+	if body.CustomCompaction != nil {
+		customCompaction = *body.CustomCompaction
+	}
+	if customCompaction {
+		if !validDesktopCompactionRatio(body.CompactRatio) {
+			refuse(w, http.StatusBadRequest, "compaction_ratio.invalid", "compact ratio must be between 0.10 and 0.90 with at most two decimal places", nil)
+			return
+		}
+	} else {
+		// The switch is the authority. Clearing it means inherit globally even
+		// if an older UI happened to leave a stale number in its input.
+		body.CompactRatio = 0
+	}
+
+	edit := config.LoadForEdit(config.UserConfigPath())
+	entry, ok := edit.Provider(name)
+	if !ok {
+		notFound(w, "provider", name)
+		return
+	}
+	models := entry.ChatModelList()
+	if !slices.Contains(models, model) {
+		models = append(models, model)
+		entry.Models = models
+		entry.Model = ""
+	}
+	if strings.TrimSpace(entry.Default) == "" {
+		entry.Default = model
+	}
+
+	vision := slices.Clone(entry.VisionModels)
+	if body.Vision {
+		if !slices.Contains(vision, model) {
+			vision = append(vision, model)
+		}
+	} else {
+		vision = slices.DeleteFunc(vision, func(candidate string) bool { return candidate == model })
+	}
+	applyVisionSelection(entry, vision)
+
+	if entry.ModelOverrides == nil {
+		entry.ModelOverrides = make(map[string]config.ProviderModelOverride)
+	}
+	override := entry.ModelOverrides[model]
+	override.ContextWindow = body.ContextWindow
+	override.MaxOutputTokens = body.MaxOutputTokens
+	override.CompactRatio = body.CompactRatio
+	if override.ContextWindow == 0 && override.MaxOutputTokens == 0 && override.CompactRatio == 0 &&
+		override.Vision == nil && override.ReasoningProtocol == "" && len(override.SupportedEfforts) == 0 && override.DefaultEffort == "" {
+		delete(entry.ModelOverrides, model)
+	} else {
+		entry.ModelOverrides[model] = override
+	}
+	if len(entry.ModelOverrides) == 0 {
+		entry.ModelOverrides = nil
+	}
+
+	if err := edit.SaveTo(config.UserConfigPath()); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := s.applyProviderEditToRuntime(r.Context(), name); err != nil {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
+
+	// SaveTo returning nil is the persistence boundary. Re-loading through the
+	// runtime/project merge is not a valid verification of the user file: that
+	// merge may intentionally present a different provider layer and previously
+	// turned successful writes into a permanent false error in this dialog.
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"model":            model,
+		"contextWindow":    override.ContextWindow,
+		"maxOutputTokens":  override.MaxOutputTokens,
+		"compactRatio":     override.CompactRatio,
+		"customCompaction": customCompaction,
+		"vision":           body.Vision,
+	})
 }
 
 // applyProviderEditToRuntime rebuilds the running session when the edited

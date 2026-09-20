@@ -153,14 +153,13 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 		// Lineage key changed (upgrade, model/workspace switch). Rebind when
 		// the projection body still matches the canonical covered prefix.
 		var msgs []provider.Message
-		var version uint64
-		var fingerprint func([]provider.Message, int) string
 		if a.sess.conversation != nil {
-			var rewriteVersion int
-			msgs, version, rewriteVersion = a.sess.conversation.snapshotWithVersion()
-			fingerprint = a.prefixHasher(rewriteVersion)
+			msgs, _, _ = a.sess.conversation.snapshotWithVersion()
 		}
-		if projectionContentValid(st, msgs, version, fingerprint) {
+		// Rebinding is structural-only. Content hash differences are reported
+		// when the projection is read, but never discard a compacted view and
+		// expose the full canonical transcript to a provider request.
+		if projectionStructurallyUsable(st, len(msgs)) {
 			normalized, keyOK = key, true
 		}
 	}

@@ -39,6 +39,7 @@ type requestCalibrationShape struct {
 	compactChars int64
 	cjkRunes     int64
 	cjkBytes     int64
+	imageTokens  int
 }
 
 // resetOutputBudgetState drops what belongs to the transcript being replaced.
@@ -52,7 +53,7 @@ func (o *outputBudgetState) reset() {
 }
 
 func (a *Agent) setPromptTokenCalibration(promptTokens int, shape requestCalibrationShape) {
-	if a == nil || promptTokens <= 0 || shape.requestChars <= 0 {
+	if a == nil || promptTokens <= 0 || shape.requestChars <= 0 || shape.imageTokens > 0 {
 		return
 	}
 	a.sess.output.promptCalibration.Store(&promptTokenCalibration{
@@ -134,6 +135,7 @@ func requestCalibrationShapeWithPolicy(req provider.Request, policy provider.Sha
 		compactChars: int64(charsOfMessages(req.Messages)),
 		cjkRunes:     cjkRunes,
 		cjkBytes:     cjkBytes,
+		imageTokens:  messagesImageInputTokens(req.Messages),
 	}
 }
 
@@ -221,13 +223,15 @@ func (a *Agent) estimatedRequestTokens(req provider.Request) int {
 }
 
 func (a *Agent) estimatedShapeTokens(shape requestCalibrationShape) int {
-	if shape.requestChars <= 0 {
-		return 0
+	textTokens := 0
+	if shape.requestChars > 0 {
+		if calibrated, ok := a.calibratedPromptTokens(shape); ok {
+			textTokens = calibrated
+		} else {
+			textTokens = int(float64(shape.requestChars) * fallbackTokPerChar)
+		}
 	}
-	if calibrated, ok := a.calibratedPromptTokens(shape); ok {
-		return calibrated
-	}
-	return int(float64(shape.requestChars) * fallbackTokPerChar)
+	return textTokens + shape.imageTokens
 }
 
 func isCJKRune(r rune) bool {

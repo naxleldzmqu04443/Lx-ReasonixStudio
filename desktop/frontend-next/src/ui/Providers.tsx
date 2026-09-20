@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { t } from "../i18n";
-import type { Protocol, ProviderCheck, ProviderDraft, ProviderEdit, ProviderEntry, ProviderProbe } from "../port/port";
+import type { Protocol, ProviderCheck, ProviderDraft, ProviderEdit, ProviderEntry, ProviderModelEdit, ProviderModelSaved, ProviderProbe } from "../port/port";
 import { AddProvider } from "./AddProvider";
 import { EditConn } from "./EditConn";
 import { KIND_LABEL, accountKey, accountLabel, disambiguate, hostOf } from "./vendors";
@@ -20,6 +20,7 @@ export type Port = {
   removeProvider(name: string): Promise<void>;
   checkProvider(name: string): Promise<ProviderCheck>;
   editProvider(edit: ProviderEdit): Promise<void>;
+  editProviderModel(edit: ProviderModelEdit): Promise<ProviderModelSaved>;
   setProviderWebSearch(name: string, on: boolean): Promise<void>;
   setProviderThinking(name: string, on: boolean): Promise<void>;
 };
@@ -247,6 +248,7 @@ function Conn({
                 setEditingName(null);
                 onEdited();
               }}
+              onChanged={onEdited}
             />
           )}
         </Fragment>
@@ -309,6 +311,7 @@ function Conn({
             setEditingName(null);
             onEdited();
           }}
+          onChanged={onEdited}
         />
       )}
       {found && (

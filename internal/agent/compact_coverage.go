@@ -137,11 +137,104 @@ func commandSignature(command string) string {
 	return strings.Join(fields, " ")
 }
 
-// coverageRetryInstruction names what was dropped rather than restating the
-// whole contract, so the second attempt spends its budget on the gap.
+// coverageRequirementInstruction tells the first call exactly what the
+// validator will require. It is deliberately a checklist, not a second copy of
+// the fold, and is derived before summarizer-only pruning can hide evidence.
+func coverageRequirementInstruction(cov foldCoverage) string {
+	if cov.Required() == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("Mandatory coverage checklist: the digest must explicitly mention every item below; do not infer that a grouped description is enough.\n")
+	if len(cov.Mutations) > 0 {
+		b.WriteString("Changed files:\n")
+		for _, p := range cov.Mutations {
+			b.WriteString("- " + p + "\n")
+		}
+	}
+	if len(cov.Failures) > 0 {
+		b.WriteString("Failed commands:\n")
+		for _, c := range cov.Failures {
+			b.WriteString("- `" + c + "`\n")
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// coverageRepairInput carries the existing digest plus only the tool evidence
+// for facts it missed. The canonical fold remains untouched and continues to
+// back search, recall, resume, and rewind.
+func coverageRepairInput(region []provider.Message, readOnly func(string) bool, cov foldCoverage, digest string) []provider.Message {
+	calls := map[string]provider.ToolCall{}
+	for _, m := range region {
+		for _, tc := range m.ToolCalls {
+			calls[tc.ID] = tc
+		}
+	}
+	missingMut := map[string]bool{}
+	for _, p := range cov.MissingMut {
+		missingMut[strings.TrimSpace(p)] = true
+	}
+	missingFail := map[string]bool{}
+	for _, c := range cov.MissingFai {
+		missingFail[c] = true
+	}
+	relevant := map[string]bool{}
+	for _, m := range region {
+		if m.Role != provider.RoleTool {
+			continue
+		}
+		call, ok := calls[m.ToolCallID]
+		if !ok {
+			continue
+		}
+		failed := isErrorMessage(m)
+		rec := evidence.ReceiptFromToolCall(call.Name, json.RawMessage(call.Arguments), !failed, readOnly(call.Name))
+		if failed {
+			relevant[m.ToolCallID] = missingFail[commandSignature(rec.Command)]
+			continue
+		}
+		if !rec.Mutation {
+			continue
+		}
+		for _, p := range rec.Paths {
+			if missingMut[strings.TrimSpace(p)] {
+				relevant[m.ToolCallID] = true
+				break
+			}
+		}
+	}
+	out := []provider.Message{{
+		Role:    provider.RoleUser,
+		Content: "Existing digest (preserve it; produce only the missing addendum):\n" + strings.TrimSpace(digest),
+	}}
+	for _, m := range region {
+		switch m.Role {
+		case provider.RoleAssistant:
+			selected := make([]provider.ToolCall, 0, len(m.ToolCalls))
+			for _, tc := range m.ToolCalls {
+				if relevant[tc.ID] {
+					selected = append(selected, tc)
+				}
+			}
+			if len(selected) > 0 {
+				out = append(out, provider.Message{Role: provider.RoleAssistant, ToolCalls: selected})
+			}
+		case provider.RoleTool:
+			if relevant[m.ToolCallID] {
+				m.LocalOnly = false
+				out = append(out, m)
+			}
+		}
+	}
+	return out
+}
+
+// coverageRetryInstruction names only the gap. Its result is appended to the
+// first digest, so the repair cannot erase facts that were already preserved.
 func coverageRetryInstruction(cov foldCoverage) string {
 	var b strings.Builder
-	b.WriteString("The previous digest of these messages dropped facts that must survive. Rewrite it, keeping everything it had right and additionally covering:\n")
+	b.WriteString("Produce only a concise addendum for the missing facts below. Use `## Files & code` and/or `## Errors & fixes` headings as appropriate. Do not rewrite the existing digest.\n")
 	for _, p := range cov.MissingMut {
 		b.WriteString("- the change made to " + p + ": what was changed and why\n")
 	}
@@ -149,6 +242,31 @@ func coverageRetryInstruction(cov foldCoverage) string {
 		b.WriteString("- the failure of `" + c + "`: what failed and how it was resolved, or that it was not\n")
 	}
 	return b.String()
+}
+
+// coverageLedger is a deterministic local addendum for facts the generated
+// digest omitted. Exact paths and failure signatures are sufficient for recall
+// to find the canonical evidence, and unlike a second model request this cannot
+// omit every change, time out, or consume another large prompt.
+func coverageLedger(cov foldCoverage) string {
+	if cov.Missing() == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("## Canonical coverage index\n")
+	if len(cov.MissingMut) > 0 {
+		b.WriteString("Changed files retained in canonical history:\n")
+		for _, p := range cov.MissingMut {
+			b.WriteString("- " + p + "\n")
+		}
+	}
+	if len(cov.MissingFai) > 0 {
+		b.WriteString("Failed commands retained in canonical history:\n")
+		for _, c := range cov.MissingFai {
+			b.WriteString("- `" + c + "`\n")
+		}
+	}
+	return strings.TrimSpace(b.String())
 }
 
 // toolIsReadOnly answers for this agent's registry. An unknown tool reads as

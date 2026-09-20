@@ -101,6 +101,36 @@ func TestCoverageIsSatisfiedByAnEmptyFold(t *testing.T) {
 	}
 }
 
+func TestCoverageRequirementInstructionNamesEveryFact(t *testing.T) {
+	instruction := coverageRequirementInstruction(foldFacts(coverageRegion(), coverageTools))
+	for _, want := range []string{"internal/parser/lexer.go", "internal/parser/reader.go", "go test"} {
+		if !strings.Contains(instruction, want) {
+			t.Errorf("first-call checklist missing %q:\n%s", want, instruction)
+		}
+	}
+}
+
+func TestCoverageRepairInputKeepsOnlyMissingEvidence(t *testing.T) {
+	region := coverageRegion()
+	cov := measureFoldCoverage(region, coverageTools, "reader.go was touched")
+	input := coverageRepairInput(region, coverageTools, cov, "reader.go was touched")
+	seen := map[string]bool{}
+	for _, m := range input {
+		for _, tc := range m.ToolCalls {
+			seen[tc.ID] = true
+		}
+		if m.Role == provider.RoleTool {
+			seen[m.ToolCallID] = true
+		}
+	}
+	if !seen["w1"] || !seen["b1"] {
+		t.Fatalf("repair omitted missing evidence: %v", seen)
+	}
+	if seen["w2"] || seen["r1"] {
+		t.Fatalf("repair resent already-covered or read-only evidence: %v", seen)
+	}
+}
+
 // The retry names the gap rather than restating the whole contract, so the
 // second call spends its output budget on what was actually dropped.
 func TestCoverageRetryInstructionNamesTheGap(t *testing.T) {

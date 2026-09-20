@@ -1,7 +1,9 @@
 package serve
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -98,6 +100,159 @@ func TestEditProviderKeepsWhatTheFormCannotShow(t *testing.T) {
 	if entry.Default != "beta" {
 		t.Fatalf("default = %q, want the edited beta", entry.Default)
 	}
+}
+
+func TestEditProviderModelPersistsOnlyThatModelSettings(t *testing.T) {
+	srv := newRichProviderServer(t)
+
+	resp := postProvider(t, srv.URL, "/providers/model", `{
+		"name":"rich","model":"beta","contextWindow":262144,
+		"maxOutputTokens":32768,"compactRatio":0.42,
+		"customCompaction":true,"vision":true
+	}`)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := readAllString(resp)
+		t.Fatalf("POST /providers/model = %d: %s", resp.StatusCode, b)
+	}
+	var saved struct {
+		CompactRatio     float64 `json:"compactRatio"`
+		CustomCompaction bool    `json:"customCompaction"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&saved); err != nil {
+		t.Fatal(err)
+	}
+	if !saved.CustomCompaction || saved.CompactRatio != 0.42 {
+		t.Fatalf("acknowledged model override = %+v", saved)
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, ok := cfg.Provider("rich")
+	if !ok {
+		t.Fatal("the provider disappeared")
+	}
+	override := entry.ModelOverrides["beta"]
+	if override.ContextWindow != 262144 || override.MaxOutputTokens != 32768 || override.CompactRatio != 0.42 {
+		t.Fatalf("stored model override = %+v", override)
+	}
+	if len(override.SupportedEfforts) != 2 || override.DefaultEffort != "high" {
+		t.Fatalf("model-only save dropped hidden override fields: %+v", override)
+	}
+	if entry.BaseURL != "https://gateway.invalid/v1" || entry.ContextWindow != 131072 || entry.Thinking != "enabled" {
+		t.Fatalf("model-only save changed provider-wide fields: %+v", entry)
+	}
+	if !slices.Contains(entry.VisionModels, "beta") {
+		t.Fatalf("vision models = %v, want beta", entry.VisionModels)
+	}
+}
+
+func TestEditProviderModelDeepSeekRoundTripAndRuntimeRebuild(t *testing.T) {
+	t.Setenv("REASONIX_HOME", t.TempDir())
+	t.Setenv("REASONIX_CREDENTIALS_STORE", "file")
+	root := t.TempDir()
+	path := config.UserConfigPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := `default_model = "deepseek/deepseek-flash"
+
+[agent]
+compact_ratio = 0.16
+
+[[providers]]
+name = "deepseek"
+kind = "openai"
+base_url = "https://api.deepseek.com"
+models = ["deepseek-flash", "deepseek-v4-pro"]
+default = "deepseek-flash"
+context_window = 1000000
+`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	bc := NewBroadcaster()
+	ctrl := control.New(control.Options{
+		Sink: bc, Label: "deepseek-flash", ModelRef: "deepseek/deepseek-flash", SessionDir: t.TempDir(),
+	})
+	s := New(ctrl, bc, config.ServeConfig{})
+	s.AllowProviderEdit()
+	var rebuiltRef string
+	var rebuiltRatio float64
+	var rebuiltOverrides string
+	s.buildController = func(_ context.Context, ref string) (*control.Controller, error) {
+		cfg, err := config.LoadForRoot(root)
+		if err != nil {
+			return nil, err
+		}
+		entry, ok := cfg.ResolveModel(ref)
+		if !ok {
+			return nil, fmt.Errorf("model %q did not resolve", ref)
+		}
+		rebuiltRef = ref
+		rebuiltRatio, _ = entry.EffectiveCompactRatio(cfg.Agent.CompactRatio)
+		rebuiltOverrides = fmt.Sprintf("%+v", entry.ModelOverrides)
+		return control.New(control.Options{
+			Sink: bc, Label: entry.Model, ModelRef: ref, SessionDir: t.TempDir(),
+		}), nil
+	}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+
+	resp := postProvider(t, srv.URL, "/providers/model", `{
+		"name":"deepseek","model":"deepseek-flash",
+		"compactRatio":0.44,"customCompaction":true,"vision":true
+	}`)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		got, _ := readAllString(resp)
+		t.Fatalf("POST /providers/model = %d: %s", resp.StatusCode, got)
+	}
+	var saved struct {
+		CompactRatio     float64 `json:"compactRatio"`
+		CustomCompaction bool    `json:"customCompaction"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&saved); err != nil {
+		t.Fatal(err)
+	}
+	if !saved.CustomCompaction || saved.CompactRatio != 0.44 {
+		t.Fatalf("save response = %+v", saved)
+	}
+	if rebuiltRef != "deepseek/deepseek-flash" || rebuiltRatio != 0.44 {
+		t.Fatalf("runtime rebuild = ref %q ratio %v overrides %s", rebuiltRef, rebuiltRatio, rebuiltOverrides)
+	}
+
+	persisted, err := config.LoadForEditReadOnlyStrict(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, ok := persisted.Provider("deepseek")
+	if !ok || entry.ModelOverrides["deepseek-flash"].CompactRatio != 0.44 {
+		t.Fatalf("persisted DeepSeek override = %+v", entry)
+	}
+
+	listResp, err := http.Get(srv.URL + "/providers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listResp.Body.Close()
+	var list []providerView
+	if err := json.NewDecoder(listResp.Body).Decode(&list); err != nil {
+		t.Fatal(err)
+	}
+	for _, provider := range list {
+		if provider.Name != "deepseek" {
+			continue
+		}
+		if provider.ModelOverrides["deepseek-flash"].CompactRatio != 0.44 {
+			t.Fatalf("provider re-read override = %+v", provider.ModelOverrides)
+		}
+		return
+	}
+	t.Fatal("DeepSeek provider missing after save")
 }
 
 // The toggle has to be the whole answer. A provider-wide flag answers for every

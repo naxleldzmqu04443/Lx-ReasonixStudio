@@ -114,9 +114,15 @@ func (a *Agent) singleCallSummary(ctx context.Context, res foldSummary, fold []p
 // converts a summarizer failure into a mechanical one. The telemetry it returns
 // always reports the original failure, even when the fold recovered from it.
 func (a *Agent) foldOrDegrade(ctx context.Context, trigger string, mustFree bool, fold []provider.Message, instructions string, sourceTokens int) (foldSummary, CompactionTelemetry, error) {
+	// Give the first call the exact facts the validator will require. This is a
+	// small checklist, derived from the canonical fold before any summarizer-only
+	// shortening, and makes an expensive second request exceptional.
+	if required := coverageRequirementInstruction(foldFacts(fold, a.toolIsReadOnly)); required != "" {
+		instructions = strings.TrimSpace(strings.TrimSpace(instructions) + "\n" + required)
+	}
 	res, err := a.foldToSummary(ctx, fold, instructions)
 	if err == nil {
-		res, err = a.repairFoldCoverage(ctx, mustFree, fold, instructions, res)
+		res, err = a.repairFoldCoverage(ctx, mustFree, fold, res)
 		tele := compactionTelemetryFromSummary(trigger, a.CacheState(), sourceTokens, res)
 		return res, tele, err
 	}
@@ -271,25 +277,22 @@ func (a *Agent) omitLowValueForSummary(fold []provider.Message, budget int) []pr
 	return append(out, tail...)
 }
 
-// repairFoldCoverage spends one more summarizer call when a digest forgot a
-// change. Repair, not rejection: refusing a partial digest leaves the prompt
-// uncompacted, so the next fold is larger and the pressure only ends at the
-// hard ceiling, where whatever it produces is forced through. Only a digest
-// carrying none of the fold's changes is refused.
-func (a *Agent) repairFoldCoverage(ctx context.Context, mustFree bool, fold []provider.Message, instructions string, res foldSummary) (foldSummary, error) {
+// repairFoldCoverage appends a deterministic local index when a generated
+// digest omitted required facts. It never sends a second model request: exact
+// paths and failure signatures keep recall addresses available without another
+// large prompt or another chance for the model to omit every change.
+func (a *Agent) repairFoldCoverage(_ context.Context, _ bool, fold []provider.Message, res foldSummary) (foldSummary, error) {
 	cov := measureFoldCoverage(fold, a.toolIsReadOnly, res.Text)
 	res.Coverage = cov
-	if !cov.LostAChange() || mustFree {
+	if cov.Missing() == 0 {
 		return res, nil
 	}
-	retryInstructions := strings.TrimSpace(instructions + "\n" + coverageRetryInstruction(cov))
-	retry, err := a.foldToSummary(ctx, fold, retryInstructions)
-	if err == nil {
-		if retryCov := measureFoldCoverage(fold, a.toolIsReadOnly, retry.Text); len(retryCov.MissingMut) < len(cov.MissingMut) {
-			retry.Coverage, retry.CoverageRepaired = retryCov, true
-			retry.Spans = res.Spans + retry.Spans
-			res, cov = retry, retryCov
-		}
+	ledger := coverageLedger(cov)
+	if ledger != "" {
+		res.Text = strings.TrimSpace(res.Text) + "\n\n" + ledger
+		res.Coverage = measureFoldCoverage(fold, a.toolIsReadOnly, res.Text)
+		res.CoverageRepaired = res.Coverage.Missing() < cov.Missing()
+		cov = res.Coverage
 	}
 	if cov.LostEveryChange() {
 		return res, rejectCheckpoint("the digest carried none of the fold's changes (%s)", cov.Reason())

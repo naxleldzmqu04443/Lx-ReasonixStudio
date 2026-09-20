@@ -11,13 +11,15 @@ export interface ModelSettingsDraft {
   vision: boolean;
 }
 
-export function ProviderModelDialog({ initial, isNew, duplicate, visionLocked, onClose, onApply, onDelete }: {
+export function ProviderModelDialog({ initial, isNew, duplicate, visionLocked, busy = false, error = "", onClose, onApply, onDelete }: {
   initial: ModelSettingsDraft;
   isNew: boolean;
   duplicate: (model: string) => boolean;
   visionLocked: boolean;
+  busy?: boolean;
+  error?: string;
   onClose: () => void;
-  onApply: (draft: ModelSettingsDraft) => void;
+  onApply: (draft: ModelSettingsDraft) => void | Promise<void>;
   onDelete?: () => void;
 }) {
   const [draft, setDraft] = useState(initial);
@@ -70,11 +72,16 @@ export function ProviderModelDialog({ initial, isNew, duplicate, visionLocked, o
           </div>
           <label className="pmodel-check">
             <input type="checkbox" checked={draft.customCompaction}
-              onChange={(event) => setDraft({
-                ...draft,
-                customCompaction: event.target.checked,
-                compactionRatio: event.target.checked && !draft.compactionRatio ? "0.85" : draft.compactionRatio,
-              })} />
+              onChange={(event) => {
+                const checked = event.target.checked;
+                setDraft((current) => ({
+                  ...current,
+                  customCompaction: checked,
+                  // An empty value now unambiguously means inherit. This lets
+                  // Save recover even if React batches the checkbox click.
+                  compactionRatio: checked ? current.compactionRatio || "0.85" : "",
+                }));
+              }} />
             <span>
               <strong>{t("自定义压缩阈值")}</strong>
               <i>{t("勾选后这个模型覆盖全局阈值；不勾选时继承「自定义设置」里的值。")}</i>
@@ -89,8 +96,12 @@ export function ProviderModelDialog({ initial, isNew, duplicate, visionLocked, o
               </span>
               <input className="cratio-num" type="number" min={0.1} max={0.9} step={0.01}
                 value={draft.compactionRatio} disabled={!draft.customCompaction} aria-invalid={ratioBad || undefined}
-                onChange={(event) => setDraft({ ...draft, compactionRatio: event.target.value })}
-                onBlur={() => !ratioBad && ratio !== "" && setDraft({ ...draft, compactionRatio: shownRatio.toFixed(2) })} />
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setDraft((current) => ({ ...current, customCompaction: true, compactionRatio: value }));
+                }}
+                onBlur={() => !ratioBad && ratio !== "" &&
+                  setDraft((current) => ({ ...current, customCompaction: true, compactionRatio: shownRatio.toFixed(2) }))} />
             </div>
             <div className="cratio-slide">
               <span className="cratio-track" />
@@ -102,7 +113,7 @@ export function ProviderModelDialog({ initial, isNew, duplicate, visionLocked, o
                 disabled={!draft.customCompaction} aria-label={t("压缩阈值（0.10–0.90）")}
                 onChange={(event) => {
                   const value = Math.min(0.9, Math.max(0.1, Number(event.target.value)));
-                  setDraft({ ...draft, compactionRatio: value.toFixed(2) });
+                  setDraft((current) => ({ ...current, customCompaction: true, compactionRatio: value.toFixed(2) }));
                 }} />
             </div>
             <div className="cratio-scale"><span>0</span><span>0.10</span><span>0.90</span><span>1</span></div>
@@ -118,11 +129,12 @@ export function ProviderModelDialog({ initial, isNew, duplicate, visionLocked, o
               onChange={(event) => setDraft({ ...draft, vision: event.target.checked })} />
             <span><strong>{t("允许图片输入")}</strong><i>{t(visionLocked ? "这个协议明确不接受图片，不能在这里覆盖。" : "由你声明这个模型是否能接收图片。")}</i></span>
           </label>
+          {error && <p className="why" role="alert">{error}</p>}
           <footer>
-            {onDelete && <button type="button" className="act danger" onClick={onDelete}>{t("删除模型")}</button>}
+            {onDelete && <button type="button" className="act danger" disabled={busy} onClick={onDelete}>{t("删除模型")}</button>}
             <span />
-            <button type="button" className="act" onClick={onClose}>{t("取消")}</button>
-            <button type="submit" className="act" data-primary disabled={invalid}>{t(isNew ? "添加" : "保存")}</button>
+            <button type="button" className="act" disabled={busy} onClick={onClose}>{t("取消")}</button>
+            <button type="submit" className="act" data-primary disabled={invalid || busy}>{t(busy ? "保存中…" : isNew ? "添加" : "保存")}</button>
           </footer>
         </form>
       </section>

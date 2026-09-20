@@ -1,4 +1,4 @@
-import type { Protocol, ProviderCheck, ProviderEdit, ProviderEntry, ProviderProbe } from "./port";
+import type { Protocol, ProviderCheck, ProviderEdit, ProviderEntry, ProviderModelEdit, ProviderModelSaved, ProviderProbe } from "./port";
 import { MockBoundary } from "./mock_boundary";
 
 // The sources half of the fixture. Chained on for the reason the others are:
@@ -95,6 +95,37 @@ export class MockProvider extends MockBoundary {
           }
         : p,
     );
+  }
+
+  async editProviderModel(edit: ProviderModelEdit): Promise<ProviderModelSaved> {
+    this.sources = this.sources.map((p) => {
+      if (p.name !== edit.name) return p;
+      const models = p.models.includes(edit.model) ? p.models : [...p.models, edit.model];
+      const visionModels = edit.vision
+        ? [...new Set([...(p.visionModels ?? []), edit.model])]
+        : (p.visionModels ?? []).filter((model) => model !== edit.model);
+      return {
+        ...p,
+        models,
+        visionModels,
+        modelOverrides: {
+          ...(p.modelOverrides ?? {}),
+          [edit.model]: {
+            contextWindow: edit.contextWindow,
+            maxOutputTokens: edit.maxOutputTokens,
+            compactRatio: edit.compactRatio,
+          },
+        },
+      };
+    });
+    return {
+      model: edit.model,
+      contextWindow: edit.contextWindow,
+      maxOutputTokens: edit.maxOutputTokens,
+      compactRatio: edit.customCompaction ? edit.compactRatio : 0,
+      customCompaction: edit.customCompaction,
+      vision: edit.vision,
+    };
   }
 
   async removeProvider(): Promise<void> {}

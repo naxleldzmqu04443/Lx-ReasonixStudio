@@ -1,6 +1,7 @@
 import type { Item } from "./session_types";
 // 与工具卡渲染同源的文本工具（参数摘录 = 卡上真正显示的那 96 字）。
 import { goalUpdate, shortArgs } from "../ui/args";
+import { t } from "../i18n";
 
 /** Searching the conversation reads the rows, never the document: the transcript
  *  mounts a few dozen cards out of however many the session holds, so anything
@@ -31,24 +32,32 @@ export function saidBy(it: Item): string[] {
       const shown = it.tool.resolvedName || it.tool.name;
       const goal = shown === "update_goal" ? goalUpdate(it.tool.args) : null;
       const echoed = !!it.tool.err && it.tool.err.trim() === (it.tool.output ?? "").trim();
-      const image = shown === "view_image" || shown === "show_image";
+      const viewImage = shown === "view_image";
+      const image = viewImage || shown === "show_image";
       // 顺序严格镜像 ToolCard 的 data-search-body：
       // 参数 → diff/goal/普通输出 → error → 各子调用参数/输出/error → 委派回传。
       // 工具标题、状态、按钮是 UI 文案，不进正文索引；否则本地化后无法与
       // 数据层一一对应，并会把后续每个 k 都推偏。
       const parts = [
         ...(shown === "todo_write" ? [] : [it.tool.args ? shortArgs(it.tool.args) : ""]),
+        viewImage ? t("查看图片") : "",
         it.tool.diff ?? "",
         goal?.reason ?? "",
         ...(!image && !it.tool.diff && !goal && shown !== "todo_write" && !echoed && it.children.length === 0
           ? [it.tool.output ?? ""]
           : []),
         it.tool.err ?? "",
-        ...it.children.flatMap((c) => [
-          c.args ? shortArgs(c.args) : "",
-          c.output ?? "",
-          c.err ?? "",
-        ]),
+        ...it.children.flatMap((c) => {
+          const childName = c.resolvedName || c.name;
+          const childViewImage = childName === "view_image";
+          const childImage = childViewImage || childName === "show_image";
+          return [
+            c.args ? shortArgs(c.args) : "",
+            childViewImage ? t("查看图片") : "",
+            childImage ? "" : c.output ?? "",
+            c.err ?? "",
+          ];
+        }),
         ...(it.children.length > 0 ? [it.tool.output ?? ""] : []),
       ];
       return parts;

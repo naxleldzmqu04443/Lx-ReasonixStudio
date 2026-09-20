@@ -56,6 +56,19 @@ const RAIL_STEP_MAX = 16;
 const RAIL_TOP = 12;
 // 底部也留白：刻度束最多伸到距编辑框 RAIL_BOTTOM + 两个间距处，不再贴底。
 const RAIL_BOTTOM = 16;
+
+// Pointer events report visual viewport pixels, while rail marks are positioned
+// in the element's unscaled CSS pixels. CSS zoom (the interface size setting)
+// makes those two rulers diverge, so always project the pointer back into the
+// rail's own coordinate space. Reading the actual rendered ratio also covers
+// Windows DPI and any future transform instead of trusting a saved zoom value.
+function railLocalY(clientY: number, rail: HTMLElement): number {
+  const rect = rail.getBoundingClientRect();
+  const localHeight = rail.clientHeight || rail.offsetHeight;
+  if (rect.height <= 0 || localHeight <= 0) return clientY - rect.top;
+  return (clientY - rect.top) * (localHeight / rect.height);
+}
+
 // 间距只有这一把尺子：evenTops 排布、aim 的迟滞、山峰推挤、压线判定都
 // 从这里取值 —— 各写一份就会各按各的量，显示和点击又开始不一致。
 function stepOf(count: number, rail: number): number {
@@ -352,7 +365,7 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
     e.preventDefault();
     e.stopPropagation();
     onGrab();
-    const from = e.clientY;
+    const from = railLocalY(e.clientY, nav);
     const start = root.scrollTop;
     const { rail } = geom.current;
     // What can be dragged is the track minus the box; what it covers is the
@@ -367,7 +380,8 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
       const content = root.scrollHeight || 1;
       const box = Math.max(16, (root.clientHeight / content) * rail);
       const track = Math.max(1, rail - box);
-      root.scrollTop = start + ((ev.clientY - from) / track) * Math.max(0, content - root.clientHeight);
+      const pointer = railLocalY(ev.clientY, nav);
+      root.scrollTop = start + ((pointer - from) / track) * Math.max(0, content - root.clientHeight);
     };
     const up = () => {
       removeEventListener("pointermove", move);
@@ -387,7 +401,7 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
       <nav
         className="srail"
         aria-label={t("你说过的话")}
-        onMouseMove={(e) => aim(e.clientY - e.currentTarget.getBoundingClientRect().top)}
+        onMouseMove={(e) => aim(railLocalY(e.clientY, e.currentTarget))}
         onMouseLeave={() => { pinned.current = false; setAt(-1); setPointer(null); }}
         onPointerDown={() => { clickAnchor.current = at; }}
         onClick={(e) => {
@@ -519,7 +533,7 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
           className="lrail"
           aria-label={t("查找命中")}
           onMouseMove={(e) => {
-            const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
+            const y = railLocalY(e.clientY, e.currentTarget);
             setLPointer(y);
             const i = nearestHit(hitTops, y);
             if (i >= 0) enterHits(i);
@@ -527,7 +541,7 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
           onMouseLeave={() => setLPointer(null)}
           onClick={(e) => {
             if (e.detail === 0) return;
-            const i = nearestHit(hitTops, e.clientY - e.currentTarget.getBoundingClientRect().top);
+            const i = nearestHit(hitTops, railLocalY(e.clientY, e.currentTarget));
             if (i >= 0) navTo("rail-click", i);
           }}
           onMouseEnter={() => {

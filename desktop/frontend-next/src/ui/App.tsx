@@ -101,6 +101,9 @@ export function App({ hub }: { hub: HubPort }) {
   const [runs, setRuns] = useState<Record<string, { run: string; live: boolean }>>({});
   const [drafts, setDrafts] = useState<Record<string, boolean>>({});
   const [unread, setUnread] = useState<Set<string>>(new Set());
+  // Ephemeral by design: blue means this window has actually sent to the pane.
+  // A restored/opened conversation stays grey until its first successful send.
+  const [sent, setSent] = useState<Set<string>>(new Set());
   const activeRef = useRef("");
   activeRef.current = active;
   const runsRef = useRef(runs);
@@ -108,6 +111,10 @@ export function App({ hub }: { hub: HubPort }) {
   const liveRef = useRef<Record<string, boolean>>({});
   const lookRef = useRef(look);
   lookRef.current = look;
+  // Keep the last complete report for every pane without making background
+  // activity repaint the whole window. A tab switch can then adopt that pane's
+  // report synchronously instead of waiting for its next status change.
+  const reportsRef = useRef<Record<string, PaneReport>>({});
   const attentionPort = useRef<AgentPort | null>(null);
 
   const fail = useCallback((e: unknown) => setError(reason(e)), []);
@@ -118,6 +125,7 @@ export function App({ hub }: { hub: HubPort }) {
   const liveIds = useCallback((ids: string[]) => ids.filter((id) => runsRef.current[id]?.live), []);
 
   const onReport = useCallback((id: string, next: PaneReport) => {
+    reportsRef.current[id] = next;
     const wasLive = liveRef.current[id] === true;
     liveRef.current[id] = next.live;
     setRuns((prev) =>
@@ -133,6 +141,10 @@ export function App({ hub }: { hub: HubPort }) {
         }
       }
     }
+  }, []);
+
+  const onSent = useCallback((id: string) => {
+    setSent((current) => current.has(id) ? current : new Set(current).add(id));
   }, []);
 
   const onDraft = useCallback((id: string, hasText: boolean) => {
@@ -176,6 +188,10 @@ export function App({ hub }: { hub: HubPort }) {
       const next = new Set([...current].filter((id) => open.has(id)));
       return next.size === current.size ? current : next;
     });
+    setSent((current) => {
+      const next = new Set([...current].filter((id) => open.has(id)));
+      return next.size === current.size ? current : next;
+    });
   }, [runtimes]);
 
   // One port per pane, held across renders — a fresh instance would resubscribe
@@ -206,15 +222,20 @@ export function App({ hub }: { hub: HubPort }) {
 
   useEffect(() => {
     const readVisible = () => {
-      if (document.visibilityState === "visible" && document.hasFocus()) markRead(activeRef.current);
+      if (document.visibilityState === "visible" && document.hasFocus()) markRead(active);
     };
+    // Enforce the invariant immediately as well as on window activation. A
+    // notification can bring Studio forward without changing the selected tab.
+    readVisible();
     window.addEventListener("focus", readVisible);
+    window.addEventListener("pageshow", readVisible);
     document.addEventListener("visibilitychange", readVisible);
     return () => {
       window.removeEventListener("focus", readVisible);
+      window.removeEventListener("pageshow", readVisible);
       document.removeEventListener("visibilitychange", readVisible);
     };
-  }, [markRead]);
+  }, [active, markRead]);
 
   useEffect(() => {
     if (!activePort) return;
@@ -302,6 +323,7 @@ export function App({ hub }: { hub: HubPort }) {
 
   const focusPane = useCallback((id: string) => swapping(() => {
     setActive(id);
+    setReport(reportsRef.current[id] ?? NO_REPORT);
     markRead(id);
   }, "pane"), [markRead]);
   // Settings is the next layer over the whole screen and had entry but no exit: it
@@ -452,6 +474,7 @@ export function App({ hub }: { hub: HubPort }) {
     () => runtimes.map((rt, i) => ({ rt, title: titleFor(rt, i), run: runs[rt.id]?.run ?? "idle", live: runs[rt.id]?.live ?? false })),
     [runtimes, titleFor, runs],
   );
+  const activeTab = tabs.find((tab) => tab.rt.id === active);
   // The folder only earns tab space when the panes actually span more than one.
   const manyRoots = useMemo(() => new Set(runtimes.map((rt) => rt.root)).size > 1, [runtimes]);
 
@@ -518,7 +541,8 @@ export function App({ hub }: { hub: HubPort }) {
       <Chrome
         port={activePort}
         status={report.status}
-        title={report.title}
+        title={activeTab?.title ?? report.title}
+        sessionPath={activeTab?.rt.sessionPath}
         steer={report.steer}
         theme={theme}
         onTheme={setTheme}
@@ -545,6 +569,7 @@ export function App({ hub }: { hub: HubPort }) {
             attentionIds={attentionIds}
             runningIds={runningIds}
             unreadIds={unread}
+            sentIds={sent}
             onRename={renameSession}
             onError={fail}
             adder={adder}
@@ -578,6 +603,8 @@ export function App({ hub }: { hub: HubPort }) {
             <PaneTabs
               tabs={tabs}
               active={active}
+              unreadIds={unread}
+              sentIds={sent}
               showRoot={manyRoots}
               onFocus={focusPane}
               onClose={dropPanes}
@@ -601,6 +628,7 @@ export function App({ hub }: { hub: HubPort }) {
                   visible={rt.id === active}
                   onReport={onReport}
                   onDraft={onDraft}
+                  onSent={() => onSent(rt.id)}
                   imageInputEnabled={look.imageInputEnabled !== false}
                   // Panes, not just the tree: the first turn gives this pane a
                   // session path, and until /runtimes reports it the pane still

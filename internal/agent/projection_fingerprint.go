@@ -47,7 +47,8 @@ func (a *Agent) snapshotForProjection() visibleSnapshot {
 // appended behind it, reading the tail rather than the canonical transcript. It
 // runs only where the covered-prefix hash is already memoised: a fold or a
 // rewrite moves the memo, and that one turn pays the full pass and refills it.
-// The judgement is projectionCoversTail's, the same one the slow path makes.
+// Content hashes are diagnostic-only; structural bounds and lineage decide
+// whether the installed projection can serve the tail.
 func (a *Agent) visibleBehindMemoisedFold() ([]provider.Message, bool) {
 	a.sess.compactionMu.Lock()
 	st := a.sess.compactionState
@@ -58,12 +59,15 @@ func (a *Agent) visibleBehindMemoisedFold() ([]provider.Message, bool) {
 	if len(st.Projection.Messages) == 0 || covered <= 0 || !projectionLineageOK(st, key) {
 		return nil, false
 	}
-	tail, total, version, rewriteVersion := a.sess.conversation.snapshotTail(covered)
+	tail, total, _, rewriteVersion := a.sess.conversation.snapshotTail(covered)
 	memo := a.sess.coveredHash.Load()
 	if memo == nil || memo.n != covered || memo.rewriteVersion != rewriteVersion {
 		return nil, false
 	}
-	if !projectionCoversTail(st, total, version, memo.hash) {
+	// Content validation is diagnostic-only. Once the current rewrite has paid
+	// for a full scan and filled the memo, keep using the installed projection;
+	// never fall back to the full canonical transcript because hashes differ.
+	if !projectionStructurallyUsable(st, total) {
 		return nil, false
 	}
 	out := make([]provider.Message, 0, len(st.Projection.Messages)+len(tail))

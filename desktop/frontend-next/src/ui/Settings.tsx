@@ -162,6 +162,14 @@ export function Settings({ port, status, theme, onTheme, contrast, onContrast, w
     port.models().then(setModels).catch(() => setModels([]));
   }, [port]);
 
+  // A provider model edit can rebuild the active runtime (for example when its
+  // compaction ratio changes). Refresh both this picker and the owning pane so
+  // the metrics rail reflects the saved value without an artificial model switch.
+  const afterProviderChange = useCallback(() => {
+    loadModels();
+    onChanged();
+  }, [loadModels, onChanged]);
+
   const loadRoles = useCallback(() => {
     port.roles().then(setRoles).catch(() => setRoles(null));
   }, [port]);
@@ -386,7 +394,7 @@ export function Settings({ port, status, theme, onTheme, contrast, onContrast, w
                 title={t("连接")}
                 hint={t("模型从哪里来。添加只问地址和 key —— 协议、模型列表、能不能看图，都去问端点，问不出来的才让你填。")}
               >
-                <Providers port={port} onChanged={loadModels} onFailed={setFailed} protocol={protocol}
+                <Providers port={port} onChanged={afterProviderChange} onFailed={setFailed} protocol={protocol}
                   activeKindFor={(a) => kindFor(a.key)}
                   onProtocol={(a, kind) => switchProtocol(a.key, kind)} />
               </Group>

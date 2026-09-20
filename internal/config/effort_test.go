@@ -552,6 +552,22 @@ func TestEffortCapabilityAnthropicDepthNeedsFirstPartyOrDeclaration(t *testing.T
 	}
 }
 
+// Model compatibility fields share the override record with effort metadata.
+// Normalizing effort must not erase a model override merely because it contains
+// no effort fields.
+func TestNormalizedModelOverridesKeepsCompatibilityOnlyEntries(t *testing.T) {
+	got := normalizedModelOverrides(map[string]ProviderModelOverride{
+		"compact-only": {CompactRatio: 0.44},
+		"output-only":  {MaxOutputTokens: -1},
+	})
+	if got["compact-only"].CompactRatio != 0.44 {
+		t.Fatalf("compact-only override = %+v", got["compact-only"])
+	}
+	if got["output-only"].MaxOutputTokens != -1 {
+		t.Fatalf("output-only override = %+v", got["output-only"])
+	}
+}
+
 // A depth level persisted for a gateway before its contract was known must not
 // reach the wire: it goes dormant, the way a protocol switch retires a level.
 func TestAnthropicGatewayEffortDormantOutsideItsMenu(t *testing.T) {

@@ -4,12 +4,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
+	"reasonix/internal/event"
 	"reasonix/internal/provider"
 )
 
@@ -32,6 +34,7 @@ type ProjectionMessageFingerprint struct {
 }
 
 var projectionDiagnosticSeen sync.Map
+var projectionBypassNoticeSeen sync.Map
 var projectionDiagnosticWriteMu sync.Mutex
 
 func projectionMessageFingerprints(msgs []provider.Message, n int) []ProjectionMessageFingerprint {
@@ -147,10 +150,38 @@ func (a *Agent) projectionValidOrDiagnose(phase string, st CompactionState, msgs
 	if projectionValid(st, msgs, transcriptVersion, cacheKey, fingerprint) {
 		return true
 	}
-	if a != nil && len(st.Projection.Messages) > 0 {
-		a.recordProjectionInvalid(phase, st, msgs, transcriptVersion, cacheKey, fingerprint)
+	if a == nil || len(st.Projection.Messages) == 0 {
+		return false
 	}
-	return false
+	reason, currentHash := projectionInvalidDetails(st, msgs, transcriptVersion, cacheKey, fingerprint)
+	a.recordProjectionInvalid(phase, st, msgs, transcriptVersion, cacheKey, fingerprint)
+	if !projectionValidationBypassable(reason) {
+		return false
+	}
+	a.emitProjectionValidationBypass(phase, reason, currentHash, st)
+	return true
+}
+
+func projectionValidationBypassable(reason string) bool {
+	switch reason {
+	case "covered_prefix_hash_mismatch", "stored_prefix_hash_missing", "transcript_version_mismatch_without_tail", "unknown":
+		return true
+	default:
+		return false
+	}
+}
+
+func (a *Agent) emitProjectionValidationBypass(phase, reason, currentHash string, st CompactionState) {
+	key := strings.Join([]string{a.sess.path, reason, st.Projection.CoveredPrefixHash, currentHash,
+		fmtUint(st.Projection.ProjectionVersion), fmtUint(st.Generation)}, "|")
+	if _, loaded := projectionBypassNoticeSeen.LoadOrStore(key, struct{}{}); loaded {
+		return
+	}
+	a.svc.sink.Emit(event.Event{
+		Kind: event.Notice, Level: event.LevelWarn,
+		Text:   "投影校验异常，已继续使用现有压缩上下文。",
+		Detail: fmt.Sprintf("phase=%s reason=%s；内容校验已禁用，未回退完整历史", phase, reason),
+	})
 }
 
 func (a *Agent) recordProjectionInvalid(phase string, st CompactionState, msgs []provider.Message, transcriptVersion uint64, cacheKey string, fingerprint func([]provider.Message, int) string) {

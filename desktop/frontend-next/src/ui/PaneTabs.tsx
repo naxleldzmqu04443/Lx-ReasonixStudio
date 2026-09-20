@@ -14,6 +14,8 @@ export interface TabView {
 interface Props {
   tabs: TabView[];
   active: string;
+  unreadIds: ReadonlySet<string>;
+  sentIds: ReadonlySet<string>;
   // True when the panes span more than one folder — only then is the folder
   // worth the room, because otherwise every tab repeats the same word.
   showRoot: boolean;
@@ -22,7 +24,7 @@ interface Props {
   onRename: (rt: RuntimeView, title: string) => void;
 }
 
-export function PaneTabs({ tabs, active, showRoot, onFocus, onClose, onRename }: Props) {
+export function PaneTabs({ tabs, active, unreadIds, sentIds, showRoot, onFocus, onClose, onRename }: Props) {
   const bar = useRef<HTMLDivElement>(null);
   const mark = useMarker(bar, '.ptab[aria-selected="true"]', "x", [active, tabs.length]);
   // id + 屏幕坐标：页签条是横向滚动容器，overflow 会把 absolute 定位的菜单
@@ -118,6 +120,8 @@ export function PaneTabs({ tabs, active, showRoot, onFocus, onClose, onRename }:
           tabIndex={rt.id === active ? 0 : -1}
           aria-selected={rt.id === active}
           data-run={run}
+          data-unread={unreadIds.has(rt.id) || undefined}
+          data-sent={sentIds.has(rt.id) || undefined}
           title={rt.root}
           onClick={() => onFocus(rt.id)}
           onDoubleClick={() => setEditing(rt.id)}
