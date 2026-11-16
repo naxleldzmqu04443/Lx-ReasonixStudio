@@ -36,6 +36,10 @@ type agentConfig struct {
 	// waitTimeoutHintEnabled mirrors the desktop wait-hint switch; stable for
 	// the agent's lifetime so tool-call contexts stamp consistently.
 	waitTimeoutHintEnabled bool
+	// sendTimestampsEnabled mirrors the desktop timestamp switch; stable for
+	// the agent lifetime so user-turn prefixes stay consistent within a
+	// session (the desktop rebuilds agents when the switch changes).
+	sendTimestampsEnabled bool
 }
 
 // CompactionBudgets are the fold's explicit verbatim-retention overrides.

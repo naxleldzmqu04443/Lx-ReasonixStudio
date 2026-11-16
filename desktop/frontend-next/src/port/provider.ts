@@ -53,6 +53,8 @@ export interface ProviderModelLimits {
   maxOutputTokens?: number;
   // Absent means this model inherits the global agent.compact_ratio.
   compactRatio?: number;
+  compactionEffort?: string;
+  efforts?: string[];
 }
 
 // One model's settings have their own persistence boundary. Sending this patch

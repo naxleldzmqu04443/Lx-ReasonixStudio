@@ -8,14 +8,16 @@ export interface ModelSettingsDraft {
   maxOutputTokens: string;
   customCompaction: boolean;
   compactionRatio: string;
+  compactionEffort: string;
   vision: boolean;
 }
 
-export function ProviderModelDialog({ initial, isNew, duplicate, visionLocked, busy = false, error = "", onClose, onApply, onDelete }: {
+export function ProviderModelDialog({ initial, isNew, duplicate, visionLocked, efforts = [], busy = false, error = "", onClose, onApply, onDelete }: {
   initial: ModelSettingsDraft;
   isNew: boolean;
   duplicate: (model: string) => boolean;
   visionLocked: boolean;
+  efforts?: string[];
   busy?: boolean;
   error?: string;
   onClose: () => void;
@@ -124,6 +126,14 @@ export function ProviderModelDialog({ initial, isNew, duplicate, visionLocked, b
               })}</span>
             </div>
           </div>
+          <label>
+            <span>{t("压缩思考强度")}</span>
+            <select value={draft.compactionEffort} onChange={(event) => setDraft({ ...draft, compactionEffort: event.target.value })}>
+              <option value="">{t("默认（模型默认思考强度）")}</option>
+              {efforts.filter((level) => level !== "auto").map((level) => <option key={level} value={level}>{level}</option>)}
+            </select>
+            <i>{t("仅用于上下文压缩，回答继续使用原来的思考强度。")}</i>
+          </label>
           <label className="pmodel-check" data-disabled={visionLocked || undefined}>
             <input type="checkbox" checked={!visionLocked && draft.vision} disabled={visionLocked}
               onChange={(event) => setDraft({ ...draft, vision: event.target.checked })} />

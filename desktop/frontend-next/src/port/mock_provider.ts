@@ -114,6 +114,8 @@ export class MockProvider extends MockBoundary {
             contextWindow: edit.contextWindow,
             maxOutputTokens: edit.maxOutputTokens,
             compactRatio: edit.compactRatio,
+            compactionEffort: edit.compactionEffort,
+            efforts: p.modelOverrides?.[edit.model]?.efforts,
           },
         },
       };
@@ -123,6 +125,7 @@ export class MockProvider extends MockBoundary {
       contextWindow: edit.contextWindow,
       maxOutputTokens: edit.maxOutputTokens,
       compactRatio: edit.customCompaction ? edit.compactRatio : 0,
+      compactionEffort: edit.compactionEffort,
       customCompaction: edit.customCompaction,
       vision: edit.vision,
     };

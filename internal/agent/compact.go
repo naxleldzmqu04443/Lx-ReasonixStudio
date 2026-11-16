@@ -532,7 +532,11 @@ func (a *Agent) summarizeWithPolicy(parent context.Context, region []provider.Me
 	if req.MaxTokens < 32 {
 		return "", usage, fmt.Errorf("summary output budget too small (%d tokens)", req.MaxTokens)
 	}
-	if a.svc.prov == nil {
+	summaryProvider := a.svc.compaction
+	if summaryProvider == nil {
+		summaryProvider = a.svc.prov
+	}
+	if summaryProvider == nil {
 		return "", usage, fmt.Errorf("summary unavailable")
 	}
 	deadline := newSummaryDeadline(parent, policy)
@@ -545,7 +549,7 @@ func (a *Agent) summarizeWithPolicy(parent context.Context, region []provider.Me
 		}
 	}()
 	defer trackPublishedHostStream(ctx, func() { deadline.cancel(context.Canceled) })()
-	ch, err := a.svc.prov.Stream(ctx, req)
+	ch, err := summaryProvider.Stream(ctx, req)
 	if err != nil {
 		if deadline.ctx.Err() != nil {
 			return "", usage, deadline.cause(parent)

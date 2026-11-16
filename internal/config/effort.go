@@ -637,14 +637,14 @@ func normalizedModelOverrides(overrides map[string]ProviderModelOverride) map[st
 		ov.ReasoningProtocol = normalizeReasoningProtocol(ov.ReasoningProtocol)
 		ov.SupportedEfforts = normalizedEffortLevels(ov.SupportedEfforts)
 		ov.DefaultEffort = normalizeEffortLevel(ov.DefaultEffort)
+		ov.CompactionEffort = normalizeEffortLevel(ov.CompactionEffort)
 		if ov.ContextWindow < 0 {
 			ov.ContextWindow = 0
 		}
 		if ov.DefaultEffort != "" && !containsString(ov.SupportedEfforts, ov.DefaultEffort) {
 			ov.DefaultEffort = ""
 		}
-		if ov.ReasoningProtocol == "" && len(ov.SupportedEfforts) == 0 && ov.DefaultEffort == "" &&
-			ov.Vision == nil && ov.ContextWindow == 0 && ov.MaxOutputTokens == 0 && ov.CompactRatio == 0 {
+		if modelOverrideEmpty(ov) {
 			continue
 		}
 		out[model] = ov
