@@ -40,6 +40,35 @@ func (a *Agent) pendingInterruptedRecovery() *provider.InterruptedTurnRecovery {
 	return nil
 }
 
+// pendingInterruptedGuidance returns guidance accepted during the failed turn
+// but flushed before it reached a model request.
+func (a *Agent) pendingInterruptedGuidance() []string {
+	if a == nil || a.sess.conversation == nil {
+		return nil
+	}
+	var guidance []string
+	foundRecovery := false
+	for _, m := range slices.Backward(a.sess.conversation.Snapshot()) {
+		if m.LocalOnly {
+			if text, ok := SteerText(m.Content); ok {
+				guidance = append(guidance, text)
+			}
+			if m.InterruptedTurn != nil && m.InterruptedTurn.Pending {
+				foundRecovery = true
+			}
+			continue
+		}
+		if m.Role == provider.RoleUser && IsUserAuthoredTurn(UserMessageText(m)) {
+			break
+		}
+	}
+	if !foundRecovery || len(guidance) == 0 {
+		return nil
+	}
+	slices.Reverse(guidance)
+	return guidance
+}
+
 // interruptedRecoveryBlock is appended only at the mutable user-message tail.
 // It contains no raw tool arguments, results, assistant text, or reasoning.
 func interruptedRecoveryBlock(r *provider.InterruptedTurnRecovery) string {

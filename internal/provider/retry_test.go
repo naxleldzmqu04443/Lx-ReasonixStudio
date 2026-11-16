@@ -76,6 +76,28 @@ func TestIsConnReset(t *testing.T) {
 	}
 }
 
+func TestIsRetryableFailure(t *testing.T) {
+	for _, err := range []error{
+		StreamInterrupt(io.ErrUnexpectedEOF, StreamInterruptPrematureEOF),
+		&net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED},
+		&APIError{Status: http.StatusServiceUnavailable},
+		&APIError{Status: http.StatusTooManyRequests},
+	} {
+		if !IsRetryableFailure(err) {
+			t.Errorf("IsRetryableFailure(%v) = false", err)
+		}
+	}
+	for _, err := range []error{
+		context.Canceled,
+		&APIError{Status: http.StatusUnauthorized},
+		&APIError{Status: http.StatusBadRequest},
+	} {
+		if IsRetryableFailure(err) {
+			t.Errorf("IsRetryableFailure(%v) = true", err)
+		}
+	}
+}
+
 func TestBackoffDelay(t *testing.T) {
 	if d := backoffDelay(1, 0); d < 500*time.Millisecond || d >= 750*time.Millisecond {
 		t.Errorf("attempt 1 base delay = %v, want [500ms,750ms)", d)

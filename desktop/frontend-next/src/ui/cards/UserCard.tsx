@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Checkpoint, RewindPlan, RewindResult, RewindScope } from "../../port/port";
 import type { Item } from "../../state/session";
 import { RewindControl } from "./RewindControl";
@@ -6,21 +6,46 @@ import { t } from "../../i18n";
 import { ImageThumbnail, imageAttachmentRefs } from "../ImagePreview";
 import { entranceFirst } from "./entrance";
 
+// 今天显示 HH:mm；昨天及更早显示 yyyy-MM-dd HH:mm。判定按当下动态计算。
+function messageClock(at: number): string {
+  const d = new Date(at);
+  const hhmm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const now = new Date();
+  if (at >= new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) return hhmm;
+  const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return `${ymd} ${hhmm}`;
+}
+
+// 过 0 点后今天/昨天会翻转：排一个到下个 0 点的定时器触发一次重渲染，
+// 让屏幕上已有的旧卡片重新格式化，不需要手动刷新。
+function useDayRoll(): void {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const now = new Date();
+    const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+    const timer = setTimeout(() => setTick((n) => n + 1), Math.max(next - Date.now(), 1000));
+    return () => clearTimeout(timer);
+  });
+}
+
 export function UserCard({
   item,
   cp,
+  timestampsEnabled,
   onPrepareRewind,
   onCommitRewind,
   onUndoRewind,
 }: {
   item: Extract<Item, { t: "user" }>;
   cp?: Checkpoint;
+  timestampsEnabled?: boolean;
   onPrepareRewind?: (turn: number, scope: RewindScope) => Promise<RewindPlan>;
   onCommitRewind?: (planId: string) => Promise<RewindResult>;
   onUndoRewind?: (transactionId: string) => Promise<void>;
 }) {
   // 入场动画一生只播一次：重挂载不再重播（否则深色主题下黑一下）。
   const [entrance] = useState(() => entranceFirst(item.id));
+  useDayRoll();
   const images = imageAttachmentRefs(item.text);
   const markers = [...item.text.matchAll(/\[(?:user_image|referenced_image)\b([^\]]*)\]/g)].map((m) => m[1]);
   const imageNames = markers.map((marker) => marker.match(/\bname="([^"]*)"/)?.[1]);
@@ -38,6 +63,7 @@ export function UserCard({
       <div className="c">
         <div className="hl">
           <span className="nm">{t("我")}</span>
+          {timestampsEnabled && item.at != null && <span className="ts">{messageClock(item.at)}</span>}
           {item.pending && <span className="pend">{t("排队中 · 下一个工具边界送达")}</span>}
           {/* The entry point lives on the turn it returns to, so there is no
               list to read and no turn number to match up by eye. */}

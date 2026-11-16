@@ -504,6 +504,9 @@ export class SsePort extends SseTheme implements AgentPort {
   steer(text: string) {
     return this.post("/inbox/items", { input: text, intent: "steer" });
   }
+  continueResponse() {
+    return this.post("/continue-response");
+  }
   cancel() {
     return this.post("/cancel");
   }
@@ -547,6 +550,9 @@ export class SsePort extends SseTheme implements AgentPort {
   }
   setPlanMode(on: boolean) {
     return this.post("/plan", { on });
+  }
+  clearPlan() {
+    return this.post("/plan/clear", {});
   }
   setApprovalMode(mode: ApprovalMode) {
     return this.post("/tool-approval-mode", { mode });

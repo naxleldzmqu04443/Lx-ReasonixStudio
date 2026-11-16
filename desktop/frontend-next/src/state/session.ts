@@ -18,6 +18,7 @@ export const initialState: SessionState = {
   metrics: { hit: 0, miss: 0, out: 0, bySource: {}, cost: 0, currency: "¥" },
   waiting: {},
   running: false,
+  canContinueResponse: false,
   doing: "空闲",
   steerQueue: [],
   panels: [],
@@ -247,7 +248,7 @@ export type SessionEvent =
   | { kind: "__restore"; items: Item[]; plan: PlanStep[] }
   | { kind: "__totals"; hit: number; miss: number; cost?: number }
   | { kind: "__error"; text: string }
-  | { kind: "__user"; text: string; pending: boolean; id?: string }
+  | { kind: "__user"; text: string; pending: boolean; id?: string; at?: number }
   | { kind: "__unsent"; id: string }
   | { kind: "__decided"; id: string; verdict?: string; answers?: string[][] }
   | { kind: "__forgot"; id: string }
@@ -263,8 +264,9 @@ function apply(s: SessionState, ev: SessionEvent): SessionState {
   if (ev.kind === "__user") {
     return {
       ...s,
+      canContinueResponse: false,
       steerQueue: ev.pending ? [...s.steerQueue, ev.text] : s.steerQueue,
-      items: [...s.items, { t: "user", id: ev.id ?? nextId(), text: ev.text, pending: ev.pending }],
+      items: [...s.items, { t: "user", id: ev.id ?? nextId(), text: ev.text, pending: ev.pending, at: ev.at }],
     };
   }
   // A line the kernel never took is not part of what happened, so it leaves the
@@ -322,7 +324,7 @@ function apply(s: SessionState, ev: SessionEvent): SessionState {
   }
   switch (ev.kind) {
     case "turn_started":
-      return { ...s, running: true, doing: "运行中", waiting: { ttftSince: Date.now() } };
+      return { ...s, running: true, canContinueResponse: false, doing: "运行中", waiting: { ttftSince: Date.now() } };
 
     case "reasoning":
       return {
@@ -545,6 +547,8 @@ function apply(s: SessionState, ev: SessionEvent): SessionState {
       return {
         ...s,
         running: false,
+        canContinueResponse: ev.outcome === "stream_interrupted" &&
+          ["user", "say"].includes(s.items.slice().reverse().find((item) => item.t === "user" || item.t === "say")?.t ?? ""),
         doing: ev.err ? "已中断" : "已完成",
         waiting: {},
         plan: s.plan.length > 0 && s.plan.every((p) => p.done) ? [] : s.plan,
@@ -584,7 +588,11 @@ export function showsReceipt(): boolean {
 // execution policy). They are instructions to the model, not something the
 // user said, so they never reach the transcript.
 const CONTROL = /<(reasoning-language|response-language|execution-policy)[\s\S]*?<\/\1>\s*/g;
-const stripControl = (s: string) => s.replace(CONTROL, "").trim();
+// The optional send-time prefix the desktop timestamp switch prepends
+// ([yyyy-MM-dd HH:mm]) is rendered as its own clock on the card, so it never
+// reaches the transcript body either.
+const TS_PREFIX = /^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\][ \t]*/;
+const stripControl = (s: string) => s.replace(CONTROL, "").replace(TS_PREFIX, "").trim();
 
 // The quote is the authoritative amount: it carries currency and an estimated
 // flag, while usage.cost is only a legacy alias.
@@ -667,7 +675,7 @@ export function fromHistory(msgs: HistoryMessage[]): { items: Item[]; plan: Plan
       // turn that was nothing but a dropped file still has text here. What is
       // left with none is host chrome, and that is what goes.
       const text = stripControl(m.content);
-      if (text) out.push({ t: "user", id: nextId(), text });
+      if (text) out.push({ t: "user", id: nextId(), text, at: m.at });
       continue;
     }
     if (m.role === "assistant") {

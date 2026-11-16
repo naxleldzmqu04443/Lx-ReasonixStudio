@@ -10,6 +10,7 @@ export interface HistoryMessage {
   toolCallId?: string;
   toolName?: string;
   imagePath?: string;
+  at?: number; // user turns: send time (epoch ms) for the sender-name clock
 }
 
 // GET /checkpoints as internal/serve writes it: the snapshot the kernel took

@@ -46,6 +46,7 @@ interface Props {
   port: AgentPort;
   status: SessionStatus | null;
   running: boolean;
+  canContinueResponse: boolean;
   resized: boolean;
   imageInputEnabled: boolean;
   // Only the empty/non-empty edge matters to the workspace indicator. Keeping
@@ -92,7 +93,7 @@ function releaseChip(c: Chip) {
 let chipSeq = 0;
 const chipId = () => `c${++chipSeq}`;
 
-export function Composer({ port, status, running, resized, imageInputEnabled, onDraft, onSubmit, onChanged, onError }: Props) {
+export function Composer({ port, status, running, canContinueResponse, resized, imageInputEnabled, onDraft, onSubmit, onChanged, onError }: Props) {
   const [text, setText] = useState("");
   // The caret decides which token is being completed, so it is state here
   // rather than something read off the element when a menu happens to open.
@@ -113,6 +114,19 @@ export function Composer({ port, status, running, resized, imageInputEnabled, on
   }, [port]);
 
   const hasDraft = text.trim().length > 0;
+  const resume = !running && canContinueResponse && !hasDraft && shots.length === 0;
+  const resuming = useRef(false);
+  const continueResponse = async () => {
+    if (resuming.current) return;
+    resuming.current = true;
+    try {
+      await port.continueResponse();
+    } catch (error) {
+      onError(error);
+    } finally {
+      resuming.current = false;
+    }
+  };
   useEffect(() => {
     onDraft(hasDraft);
     return () => onDraft(false);
@@ -488,7 +502,8 @@ export function Composer({ port, status, running, resized, imageInputEnabled, on
           }
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
-            send();
+            if (resume) void continueResponse();
+            else send();
           }
           if (e.key === "Tab" && e.shiftKey) {
             e.preventDefault();
@@ -603,7 +618,8 @@ export function Composer({ port, status, running, resized, imageInputEnabled, on
           <button
             className="btn send"
             data-primary
-            onClick={() => (running ? change(port.cancel()) : send())}
+            data-continue={resume || undefined}
+            onClick={() => running ? change(port.cancel()) : resume ? void continueResponse() : send()}
           >
             <span className="ic" aria-hidden="true">
               <svg className="i-send" viewBox="0 0 16 16">
@@ -613,7 +629,7 @@ export function Composer({ port, status, running, resized, imageInputEnabled, on
                 <rect x="4.8" y="4.8" width="6.4" height="6.4" rx="1.3" />
               </svg>
             </span>
-            <span>{t(running ? "停下" : "发送")}</span>
+            <span>{t(running ? "停下" : resume ? "继续" : "发送")}</span>
           </button>
         </span>
       </div>

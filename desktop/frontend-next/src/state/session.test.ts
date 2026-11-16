@@ -46,6 +46,19 @@ const result = (id: string): SessionEvent =>
 
 const done = (err?: string): SessionEvent => ({ kind: "turn_done", err }) as SessionEvent;
 
+describe("interrupted response", () => {
+  it("offers continuation for a resumable interruption before or during the model reply", () => {
+    const user = { kind: "__user", text: "task", pending: false } as const;
+    const reply = { kind: "reasoning", text: "partial" } as const;
+    const interrupted = { kind: "turn_done", err: "disconnected", outcome: "stream_interrupted" } as const;
+    expect(run([user, reply, interrupted]).canContinueResponse).toBe(true);
+    expect(run([user, interrupted]).canContinueResponse).toBe(true);
+    expect(run([user, reply, { ...interrupted, cancelled: true }]).canContinueResponse).toBe(true);
+    expect(run([user, reply, done("summary failed")]).canContinueResponse).toBe(false);
+    expect(run([user, reply, interrupted, user]).canContinueResponse).toBe(false);
+  });
+});
+
 describe("compaction lifecycle", () => {
   it("keeps the started scale while a timeout retry clears partial summary text", () => {
     const s = run([

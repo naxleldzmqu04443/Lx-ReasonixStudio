@@ -212,6 +212,7 @@ type StreamAttemptInfo struct {
 }
 
 const TurnOutcomeFinalReadiness = "final_readiness"
+const TurnOutcomeStreamInterrupted = "stream_interrupted"
 
 // TurnOutcomeRecoveryPaused marked an Auto recovery retry-budget stop. Nothing
 // emits it any more; sessions recorded before the budgets were removed still
