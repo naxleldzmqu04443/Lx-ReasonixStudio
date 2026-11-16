@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"reasonix/internal/planmode"
 )
 
 // ConcludeNoChangesTool is the planner's other structured exit. A turn that
@@ -18,7 +20,7 @@ func NewConcludeNoChangesTool() *ConcludeNoChangesTool { return &ConcludeNoChang
 func (*ConcludeNoChangesTool) Name() string { return "conclude_no_changes" }
 
 func (*ConcludeNoChangesTool) Description() string {
-	return "End the planning turn with the conclusion that nothing needs to change, instead of submitting a plan. Call this when your research shows the request is already satisfied, or when the task turns out to need an answer rather than an edit. Give the `reason` the user should see — it becomes the reply. Do NOT call this and submit_plan in the same turn; the last call wins."
+	return "(Plan mode only.) End the planning turn with the conclusion that nothing needs to change, instead of submitting a plan. Call this when your research shows the request is already satisfied, or when the task turns out to need an answer rather than an edit. Give the `reason` the user should see — it becomes the reply. Do NOT call this and submit_plan in the same turn; the last call wins."
 }
 
 func (*ConcludeNoChangesTool) Schema() json.RawMessage {
@@ -37,14 +39,20 @@ func (*ConcludeNoChangesTool) ReadOnly() bool { return true }
 // stability and availability is decided when the call runs.
 func (*ConcludeNoChangesTool) ProviderVisible(ctx context.Context) bool {
 	_, ok := planSubmissionFromContext(ctx)
-	return ok
+	return planmode.Active(ctx) && ok
 }
 
-func (*ConcludeNoChangesTool) Unavailable(context.Context) string {
-	return "conclude_no_changes is only available while a planning turn is running — it is how a plan ends when nothing needs changing, not a way to end an execution turn"
+func (*ConcludeNoChangesTool) Unavailable(ctx context.Context) string {
+	if !planmode.Active(ctx) {
+		return "blocked: conclude_no_changes is only available in Plan mode"
+	}
+	return "blocked: no planning turn is accepting submissions"
 }
 
 func (*ConcludeNoChangesTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
+	if !planmode.Active(ctx) {
+		return "", fmt.Errorf("conclude_no_changes is only available in Plan mode")
+	}
 	submission, ok := planSubmissionFromContext(ctx)
 	if !ok {
 		return "", fmt.Errorf("conclude_no_changes is only available while planning; there is no planning turn to conclude in this phase")

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { t } from "../i18n";
+import type { AgentPort } from "../port/port";
 import type { PlanStep } from "../state/session";
 
 // Keyed by text, not index: todo_write rewrites the whole list every call, and
@@ -15,7 +16,7 @@ function keys(steps: PlanStep[]): string[] {
   });
 }
 
-export function Plan({ steps }: { steps: PlanStep[] }) {
+export function Plan({ steps, port }: { steps: PlanStep[]; port: AgentPort }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [cursor, setCursor] = useState<{ y: number; h: number } | null>(null);
   const now = steps.findIndex((s) => !s.done);
@@ -49,6 +50,18 @@ export function Plan({ steps }: { steps: PlanStep[] }) {
         <span className="c">
           {done} / {steps.length}
         </span>
+        {/* 清空是用户对这个面板的动作，所以它待在标题里，而不是每条计划旁边 */}
+        <button
+          className="x"
+          type="button"
+          title={t("清空当前会话的计划")}
+          aria-label={t("清空当前会话的计划")}
+          onClick={() => void port.clearPlan()}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path pathLength={1} d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+          </svg>
+        </button>
       </div>
       <div className="prog2">
         <span className="track">

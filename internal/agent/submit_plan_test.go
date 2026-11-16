@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"reasonix/internal/plancontract"
+	"reasonix/internal/planmode"
 )
 
 func submitPlan(t *testing.T, ctx context.Context, args string) (string, error) {
@@ -27,7 +28,7 @@ const wellFormedPlanArgs = `{
 }`
 
 func TestSubmitPlanRecordsAStructuredPlan(t *testing.T) {
-	ctx, submission := WithPlanSubmission(context.Background())
+	ctx, submission := WithPlanSubmission(planmode.WithActive(context.Background(), true))
 	out, err := submitPlan(t, ctx, wellFormedPlanArgs)
 	if err != nil {
 		t.Fatalf("submit_plan: %v", err)
@@ -54,7 +55,7 @@ func TestSubmitPlanRecordsAStructuredPlan(t *testing.T) {
 // Identity is host-assigned: a planner that claims one must not get it, which is
 // why the fields carry json:"-" rather than a prompt rule.
 func TestSubmitPlanIgnoresPlannerAssignedIdentity(t *testing.T) {
-	ctx, submission := WithPlanSubmission(context.Background())
+	ctx, submission := WithPlanSubmission(planmode.WithActive(context.Background(), true))
 	_, err := submitPlan(t, ctx, `{"id":"forged","revision":42,"objective":"o","steps":[{"title":"do it"}]}`)
 	if err != nil {
 		t.Fatalf("submit_plan: %v", err)
@@ -69,7 +70,7 @@ func TestSubmitPlanIgnoresPlannerAssignedIdentity(t *testing.T) {
 }
 
 func TestSubmitPlanCountsRevisions(t *testing.T) {
-	ctx, submission := WithPlanSubmission(context.Background())
+	ctx, submission := WithPlanSubmission(planmode.WithActive(context.Background(), true))
 	for range 3 {
 		if _, err := submitPlan(t, ctx, `{"objective":"o","steps":[{"title":"do it"}]}`); err != nil {
 			t.Fatalf("submit_plan: %v", err)
@@ -82,7 +83,7 @@ func TestSubmitPlanCountsRevisions(t *testing.T) {
 }
 
 func TestSubmitPlanReturnsAnActionableValidationError(t *testing.T) {
-	ctx, submission := WithPlanSubmission(context.Background())
+	ctx, submission := WithPlanSubmission(planmode.WithActive(context.Background(), true))
 	_, err := submitPlan(t, ctx, `{"objective":"","steps":[]}`)
 	if err == nil {
 		t.Fatal("an empty plan must be rejected")
@@ -99,15 +100,31 @@ func TestSubmitPlanReturnsAnActionableValidationError(t *testing.T) {
 
 func TestSubmitPlanRefusesOutsideAPlanningTurn(t *testing.T) {
 	_, err := submitPlan(t, context.Background(), wellFormedPlanArgs)
-	if err == nil || !strings.Contains(err.Error(), "only available while planning") {
+	if err == nil || !strings.Contains(err.Error(), "only available in Plan mode") {
 		t.Fatalf("error = %v", err)
 	}
 	if (&SubmitPlanTool{}).ProviderVisible(context.Background()) {
 		t.Fatal("submit_plan must not read as available outside a planning turn")
 	}
-	ctx, _ := WithPlanSubmission(context.Background())
+	ctx, _ := WithPlanSubmission(planmode.WithActive(context.Background(), true))
 	if !(&SubmitPlanTool{}).ProviderVisible(ctx) {
 		t.Fatal("submit_plan must be available once the host arms the turn")
+	}
+}
+
+func TestPlanningToolsRejectArmedTurnOutsidePlanMode(t *testing.T) {
+	ctx, _ := WithPlanSubmission(context.Background())
+	for _, tt := range []struct {
+		name    string
+		execute func(context.Context, json.RawMessage) (string, error)
+	}{
+		{"submit_plan", (&SubmitPlanTool{}).Execute},
+		{"conclude_no_changes", (&ConcludeNoChangesTool{}).Execute},
+	} {
+		_, err := tt.execute(ctx, json.RawMessage("invalid"))
+		if err == nil || !strings.Contains(err.Error(), "only available in Plan mode") {
+			t.Errorf("%s outside Plan mode: %v", tt.name, err)
+		}
 	}
 }
 
@@ -163,7 +180,7 @@ func TestSubmitPlanSchemaCarriesTheEvidenceContract(t *testing.T) {
 // it, a model reports intent rather than effect — and a step it dropped by
 // accident reads exactly like one it meant to keep.
 func TestSubmitPlanTellsARevisionWhatItChanged(t *testing.T) {
-	ctx, _ := WithPlanSubmission(context.Background())
+	ctx, _ := WithPlanSubmission(planmode.WithActive(context.Background(), true))
 	first := `{"objective":"o","steps":[{"id":"s1","title":"change the DB"},{"id":"s2","title":"change the API"}]}`
 	if _, err := submitPlan(t, ctx, first); err != nil {
 		t.Fatalf("first submission: %v", err)
@@ -184,7 +201,7 @@ func TestSubmitPlanTellsARevisionWhatItChanged(t *testing.T) {
 }
 
 func TestSubmitPlanSaysNothingAboutAFirstSubmission(t *testing.T) {
-	ctx, _ := WithPlanSubmission(context.Background())
+	ctx, _ := WithPlanSubmission(planmode.WithActive(context.Background(), true))
 	out, err := submitPlan(t, ctx, `{"objective":"o","steps":[{"title":"do it"}]}`)
 	if err != nil {
 		t.Fatalf("submit_plan: %v", err)

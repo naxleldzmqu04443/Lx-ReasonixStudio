@@ -65,6 +65,28 @@ func (c *Controller) completePlanTodos(args string) {
 	c.replaceAgentTodoState(done)
 }
 
+// ClearPlanTodos empties the canonical task list and says so on the event
+// stream. An empty todo_write is the documented clear — rebuildTodoState keeps
+// it as the latest base, so a reload cannot resurrect the list the user just
+// dropped. It is the host answering the panel's X, not a claim that the work
+// behind the list is done.
+func (c *Controller) ClearPlanTodos() {
+	if c.executor == nil {
+		return
+	}
+	t := event.Tool{ID: "plan-clear", Name: "todo_write", Args: `{"todos":[]}`, ReadOnly: true}
+	c.sink.Emit(event.Event{Kind: event.ToolDispatch, Tool: t})
+	t.Output = "task list cleared by the user"
+	c.sink.Emit(event.Event{Kind: event.ToolResult, Tool: t})
+	c.executor.ReplaceTodoState(nil)
+	// The panel emptied above, but the transcript still ends with the model's
+	// last non-empty todo_write — and both rebuildTodoState and the per-turn
+	// evidence ledger re-derive state from that transcript. Without this line
+	// the cleared list comes back on the next turn, which is the state
+	// completeRemainingGoalTodos persists around.
+	c.executor.RecordHostTodoWrite(t.Args, t.Output)
+}
+
 func (c *Controller) replaceAgentTodoState(args string) {
 	if c.executor == nil {
 		return

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"reasonix/internal/plancontract"
+	"reasonix/internal/planmode"
 )
 
 // SubmitPlanTool is the planner's structured exit: it hands the host a plan as
@@ -19,7 +20,7 @@ func NewSubmitPlanTool() *SubmitPlanTool { return &SubmitPlanTool{} }
 func (*SubmitPlanTool) Name() string { return "submit_plan" }
 
 func (*SubmitPlanTool) Description() string {
-	return "Submit your finished plan as structured data. This is how a plan reaches the host — the host renders it for the user and hands it to the executor, so do NOT also restate the plan in prose. Every step needs a `title`; a step with a `parent_id` is a sub-step of that phase (two levels, keep phases few). Record what you actually READ as `verified_files` and what you only INFERRED as `candidate_files` — never present a guess as a verified path. Attach `acceptance` criteria and command-level `verification` to the steps they belong to, mark must-keep-passing behavior with `regression`, and label anything unproven in `assumptions`. Set `requires_approval` when execution should stop for the user first; the host decides whether it actually gates."
+	return "(Plan mode only.) Submit your finished plan as structured data. This is how a plan reaches the host — the host renders it for the user and hands it to the executor, so do NOT also restate the plan in prose. Every step needs a `title`; a step with a `parent_id` is a sub-step of that phase (two levels, keep phases few). Record what you actually READ as `verified_files` and what you only INFERRED as `candidate_files` — never present a guess as a verified path. Attach `acceptance` criteria and command-level `verification` to the steps they belong to, mark must-keep-passing behavior with `regression`, and label anything unproven in `assumptions`. Set `requires_approval` when execution should stop for the user first; the host decides whether it actually gates."
 }
 
 func (*SubmitPlanTool) Schema() json.RawMessage {
@@ -96,14 +97,20 @@ func (*SubmitPlanTool) ReadOnly() bool { return true }
 // and availability is decided when the call runs.
 func (*SubmitPlanTool) ProviderVisible(ctx context.Context) bool {
 	_, ok := planSubmissionFromContext(ctx)
-	return ok
+	return planmode.Active(ctx) && ok
 }
 
-func (*SubmitPlanTool) Unavailable(context.Context) string {
-	return "submit_plan is only available while a planning turn is running — this turn is executing, so keep task state with todo_write instead"
+func (*SubmitPlanTool) Unavailable(ctx context.Context) string {
+	if !planmode.Active(ctx) {
+		return "blocked: submit_plan is only available in Plan mode"
+	}
+	return "blocked: no planning turn is accepting submissions"
 }
 
 func (*SubmitPlanTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
+	if !planmode.Active(ctx) {
+		return "", fmt.Errorf("submit_plan is only available in Plan mode")
+	}
 	submission, ok := planSubmissionFromContext(ctx)
 	if !ok {
 		return "", fmt.Errorf("submit_plan is only available while planning; there is no plan to submit in this phase")

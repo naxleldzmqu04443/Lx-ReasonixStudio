@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"reasonix/internal/evidence"
+	"reasonix/internal/planmode"
 )
 
 func todoWriteArgs(t *testing.T, todos []evidence.TodoItem) json.RawMessage {
@@ -81,7 +82,7 @@ func TestTodoWriteRejectsDuplicateStepIDs(t *testing.T) {
 		{Content: "one", Status: "in_progress", StepID: "plan_step_01"},
 		{Content: "two", Status: "pending", StepID: "plan_step_01"},
 	})
-	_, err := (todoWrite{}).Execute(context.Background(), args)
+	_, err := (todoWrite{}).Execute(planmode.WithActive(context.Background(), true), args)
 	if err == nil || !strings.Contains(err.Error(), "reuses step_id") {
 		t.Fatalf("duplicate step_id error = %v", err)
 	}
@@ -96,7 +97,7 @@ func TestTodoWriteRejectsDroppingAnExistingStepID(t *testing.T) {
 		{Content: "Change the DB", Status: "in_progress"},
 		{Content: "Change the API", Status: "pending", StepID: "plan_step_02"},
 	})
-	_, err := (todoWrite{}).Execute(ctx, args)
+	_, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), args)
 	if err == nil || !strings.Contains(err.Error(), "plan_step_01") {
 		t.Fatalf("dropped step_id error = %v", err)
 	}
@@ -109,7 +110,7 @@ func TestTodoWriteAcceptsARetitleThatKeepsTheStepID(t *testing.T) {
 	args := todoWriteArgs(t, []evidence.TodoItem{
 		{Content: "Fix authentication refresh flow", Status: "in_progress", StepID: "plan_step_01"},
 	})
-	if _, err := (todoWrite{}).Execute(ctx, args); err != nil {
+	if _, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), args); err != nil {
 		t.Fatalf("a retitle that preserves the id must be accepted: %v", err)
 	}
 }
@@ -122,7 +123,7 @@ func TestTodoWriteKeepsFreehandListsWorkingWithoutIDs(t *testing.T) {
 		{Content: "Add the parser", Status: "in_progress"},
 		{Content: "Wire it up", Status: "pending"},
 	})
-	if _, err := (todoWrite{}).Execute(ctx, args); err != nil {
+	if _, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), args); err != nil {
 		t.Fatalf("a list that never had ids must keep working: %v", err)
 	}
 }

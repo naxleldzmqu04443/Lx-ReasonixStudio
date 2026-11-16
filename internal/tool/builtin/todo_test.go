@@ -7,21 +7,29 @@ import (
 	"testing"
 
 	"reasonix/internal/evidence"
+	"reasonix/internal/planmode"
 	"reasonix/internal/tool"
 )
+
+func TestTodoWriteRejectsOutsidePlanMode(t *testing.T) {
+	_, err := (todoWrite{}).Execute(context.Background(), json.RawMessage("invalid"))
+	if err == nil || !strings.Contains(err.Error(), "only available in Plan mode") {
+		t.Fatalf("outside Plan mode: %v", err)
+	}
+}
 
 func TestTodoWriteAcceptsLevels(t *testing.T) {
 	args := json.RawMessage(`{"todos":[` +
 		`{"content":"Phase","status":"pending","level":0},` +
 		`{"content":"sub","status":"in_progress","level":1}]}`)
-	if _, err := (todoWrite{}).Execute(context.Background(), args); err != nil {
+	if _, err := (todoWrite{}).Execute(planmode.WithActive(context.Background(), true), args); err != nil {
 		t.Fatalf("levels 0/1 should be accepted: %v", err)
 	}
 }
 
 func TestTodoWriteRejectsBadLevel(t *testing.T) {
 	args := json.RawMessage(`{"todos":[{"content":"x","status":"pending","level":2}]}`)
-	_, err := (todoWrite{}).Execute(context.Background(), args)
+	_, err := (todoWrite{}).Execute(planmode.WithActive(context.Background(), true), args)
 	if err == nil || !strings.Contains(err.Error(), "level") {
 		t.Fatalf("level 2 should be rejected with a level error, got %v", err)
 	}
@@ -50,7 +58,7 @@ func TestTodoWriteRejectsNonSerialStates(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := (todoWrite{}).Execute(context.Background(), json.RawMessage(tc.args))
+			_, err := (todoWrite{}).Execute(planmode.WithActive(context.Background(), true), json.RawMessage(tc.args))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("todo_write error = %v, want %q", err, tc.want)
 			}
@@ -68,7 +76,7 @@ func TestTodoWriteRejectsNewCompletedWithoutCompleteStepReceipt(t *testing.T) {
 	ctx := evidence.WithLedger(context.Background(), ledger)
 	args := json.RawMessage(`{"todos":[{"content":"Add parser","status":"completed"}]}`)
 
-	_, err := (todoWrite{}).Execute(ctx, args)
+	_, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), args)
 	if err == nil || !strings.Contains(err.Error(), "complete_step") {
 		t.Fatalf("new completion without complete_step should be rejected, got %v", err)
 	}
@@ -85,7 +93,7 @@ func TestTodoWriteAcceptsNewCompletedWithCompleteStepReceipt(t *testing.T) {
 	ctx := evidence.WithLedger(context.Background(), ledger)
 	args := json.RawMessage(`{"todos":[{"content":"Add parser","status":"completed"}]}`)
 
-	if _, err := (todoWrite{}).Execute(ctx, args); err != nil {
+	if _, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), args); err != nil {
 		t.Fatalf("matching complete_step should authorize new completion: %v", err)
 	}
 }
@@ -94,7 +102,7 @@ func TestTodoWriteRejectsInitialCompletedWithoutBaseline(t *testing.T) {
 	ctx := evidence.WithLedger(context.Background(), evidence.NewLedger())
 	args := json.RawMessage(`{"todos":[{"content":"Add parser","status":"completed"}]}`)
 
-	if _, err := (todoWrite{}).Execute(ctx, args); err == nil || !strings.Contains(err.Error(), "cannot start completed") {
+	if _, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), args); err == nil || !strings.Contains(err.Error(), "cannot start completed") {
 		t.Fatalf("initial completed todo without baseline should be rejected: %v", err)
 	}
 }
@@ -115,7 +123,7 @@ func TestTodoWriteRejectsDroppingCurrentTodo(t *testing.T) {
 		`{"todos":[]}`,
 		`{"todos":[{"content":"Write code","status":"in_progress"}]}`,
 	} {
-		_, err := (todoWrite{}).Execute(ctx, json.RawMessage(args))
+		_, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), json.RawMessage(args))
 		if err == nil || !strings.Contains(err.Error(), "cannot be removed or replaced") {
 			t.Fatalf("dropping current todo with %s should be rejected: %v", args, err)
 		}
@@ -139,12 +147,12 @@ func TestTodoWriteApprovedPlanReplacementPreservesCompletedHistory(t *testing.T)
 		{"content":"Inspect environment","status":"completed"},
 		{"content":"Replace parser architecture","status":"in_progress"}
 	]}`)
-	if _, err := (todoWrite{}).Execute(ctx, valid); err != nil {
+	if _, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), valid); err != nil {
 		t.Fatalf("approved plan replacement should succeed: %v", err)
 	}
 
 	dropsHistory := json.RawMessage(`{"todos":[{"content":"Replace parser architecture","status":"in_progress"}]}`)
-	if _, err := (todoWrite{}).Execute(ctx, dropsHistory); err == nil || !strings.Contains(err.Error(), "completed task history") {
+	if _, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), dropsHistory); err == nil || !strings.Contains(err.Error(), "completed task history") {
 		t.Fatalf("approved replacement dropped completed history: %v", err)
 	}
 }
@@ -165,7 +173,7 @@ func TestTodoWriteDoesNotTreatNumericContentAsStepIndex(t *testing.T) {
 		{"content":"Replacement","status":"in_progress"}
 	]}`)
 
-	if _, err := (todoWrite{}).Execute(ctx, args); err == nil || !strings.Contains(err.Error(), "cannot be removed or replaced") {
+	if _, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), args); err == nil || !strings.Contains(err.Error(), "cannot be removed or replaced") {
 		t.Fatalf("numeric todo content should be matched by identity, got %v", err)
 	}
 }
@@ -179,7 +187,7 @@ func TestTodoWriteAllowsRephrasingCurrentTodo(t *testing.T) {
 	})
 	ctx := evidence.WithLedger(context.Background(), ledger)
 	args := json.RawMessage(`{"todos":[{"content":"Inspect environment and dependencies","status":"in_progress"}]}`)
-	if _, err := (todoWrite{}).Execute(ctx, args); err != nil {
+	if _, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), args); err != nil {
 		t.Fatalf("rephrasing the current todo should remain allowed: %v", err)
 	}
 }
@@ -195,7 +203,7 @@ func TestTodoWritePreservesCanonicalCompletedPrefixAcrossTurns(t *testing.T) {
 		{"content":"Inspect environment","status":"completed"},
 		{"content":"Write code","status":"in_progress"}
 	]}`)
-	if _, err := (todoWrite{}).Execute(ctx, args); err != nil {
+	if _, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), args); err != nil {
 		t.Fatalf("cross-turn canonical prefix should remain valid: %v", err)
 	}
 }
@@ -207,7 +215,7 @@ func TestTodoWriteCannotCompleteCanonicalCurrentAcrossTurns(t *testing.T) {
 	})
 
 	args := json.RawMessage(`{"todos":[{"content":"Inspect environment","status":"completed"}]}`)
-	if _, err := (todoWrite{}).Execute(ctx, args); err == nil || !strings.Contains(err.Error(), "cannot become completed") {
+	if _, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), args); err == nil || !strings.Contains(err.Error(), "cannot become completed") {
 		t.Fatalf("cross-turn current todo completion should require complete_step: %v", err)
 	}
 }
@@ -237,7 +245,7 @@ func TestTodoWriteRejectsDuplicatedOrReorderedCompletedPrefix(t *testing.T) {
 			{"content":"Write code","status":"in_progress"}
 		]}`,
 	} {
-		_, err := (todoWrite{}).Execute(ctx, json.RawMessage(args))
+		_, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), json.RawMessage(args))
 		if err == nil || !strings.Contains(err.Error(), "cannot be inserted, duplicated, or reordered") {
 			t.Fatalf("invalid completed prefix should be rejected: %v", err)
 		}
@@ -255,7 +263,7 @@ func TestTodoWriteRejectsFailedCompleteStepReceipt(t *testing.T) {
 	ctx := evidence.WithLedger(context.Background(), ledger)
 	args := json.RawMessage(`{"todos":[{"content":"Add parser","status":"completed"}]}`)
 
-	_, err := (todoWrite{}).Execute(ctx, args)
+	_, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), args)
 	if err == nil || !strings.Contains(err.Error(), "complete_step") {
 		t.Fatalf("failed complete_step without proof-bearing recovery should not authorize completion, got %v", err)
 	}
@@ -281,7 +289,7 @@ func TestTodoWriteRejectsFailedCompleteStepWithoutProof(t *testing.T) {
 	ctx := evidence.WithLedger(context.Background(), ledger)
 	args := json.RawMessage(`{"todos":[{"content":"Run project script","status":"completed"}]}`)
 
-	_, err := (todoWrite{}).Execute(ctx, args)
+	_, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), args)
 	if err == nil || !strings.Contains(err.Error(), "complete_step") {
 		t.Fatalf("failed complete_step without proof should not authorize completion, got %v", err)
 	}
@@ -306,7 +314,7 @@ func TestTodoWriteRejectsFailedCompleteStepMissingResult(t *testing.T) {
 	ctx := evidence.WithLedger(context.Background(), ledger)
 	args := json.RawMessage(`{"todos":[{"content":"Run project script","status":"completed"}]}`)
 
-	_, err := (todoWrite{}).Execute(ctx, args)
+	_, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), args)
 	if err == nil || !strings.Contains(err.Error(), "complete_step") {
 		t.Fatalf("failed complete_step without result should not authorize completion, got %v", err)
 	}
@@ -332,7 +340,7 @@ func TestTodoWriteRecoversAfterFailedCompleteStepWithProgressReceipt(t *testing.
 	ctx := evidence.WithLedger(context.Background(), ledger)
 	args := json.RawMessage(`{"todos":[{"content":"Run project script","status":"completed"}]}`)
 
-	if _, err := (todoWrite{}).Execute(ctx, args); err != nil {
+	if _, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), args); err != nil {
 		t.Fatalf("matching failed complete_step with progress receipt should recover todo completion: %v", err)
 	}
 }
@@ -358,7 +366,7 @@ func TestTodoWriteRejectsRecoveryWhenProgressIsAfterFailedCompleteStep(t *testin
 	ctx := evidence.WithLedger(context.Background(), ledger)
 	args := json.RawMessage(`{"todos":[{"content":"Run project script","status":"completed"}]}`)
 
-	_, err := (todoWrite{}).Execute(ctx, args)
+	_, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), args)
 	if err == nil || !strings.Contains(err.Error(), "complete_step") {
 		t.Fatalf("progress after a failed complete_step should not authorize recovery, got %v", err)
 	}
@@ -377,7 +385,7 @@ func TestTodoWriteAcceptsPhaseChainProgress(t *testing.T) {
 	})
 	ctx := evidence.WithLedger(context.Background(), ledger)
 
-	out, err := (todoWrite{}).Execute(ctx, json.RawMessage(`{"todos":[
+	out, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), json.RawMessage(`{"todos":[
 		{"content":"Port the parser","status":"pending"},
 		{"content":"move files","status":"in_progress","level":1},
 		{"content":"fix imports","status":"pending","level":1},
@@ -391,7 +399,7 @@ func TestTodoWriteAcceptsPhaseChainProgress(t *testing.T) {
 }
 
 func TestTodoWriteRejectsPhaseCompletedBeforeSubSteps(t *testing.T) {
-	_, err := (todoWrite{}).Execute(context.Background(), json.RawMessage(`{"todos":[
+	_, err := (todoWrite{}).Execute(planmode.WithActive(context.Background(), true), json.RawMessage(`{"todos":[
 		{"content":"Port the parser","status":"completed"},
 		{"content":"move files","status":"in_progress","level":1}]}`))
 	if err == nil || !strings.Contains(err.Error(), "unfinished") {
@@ -400,7 +408,7 @@ func TestTodoWriteRejectsPhaseCompletedBeforeSubSteps(t *testing.T) {
 }
 
 func TestTodoWriteRejectsPhaseInProgressBeforeSubSteps(t *testing.T) {
-	_, err := (todoWrite{}).Execute(context.Background(), json.RawMessage(`{"todos":[
+	_, err := (todoWrite{}).Execute(planmode.WithActive(context.Background(), true), json.RawMessage(`{"todos":[
 		{"content":"Port the parser","status":"in_progress"},
 		{"content":"move files","status":"pending","level":1}]}`))
 	if err == nil || !strings.Contains(err.Error(), "cannot be in_progress while sub-step") {
@@ -409,7 +417,7 @@ func TestTodoWriteRejectsPhaseInProgressBeforeSubSteps(t *testing.T) {
 }
 
 func TestTodoWriteRejectsOrphanSubStep(t *testing.T) {
-	_, err := (todoWrite{}).Execute(context.Background(), json.RawMessage(`{"todos":[
+	_, err := (todoWrite{}).Execute(planmode.WithActive(context.Background(), true), json.RawMessage(`{"todos":[
 		{"content":"move files","status":"in_progress","level":1},
 		{"content":"Port the parser","status":"pending"}]}`))
 	if err == nil || !strings.Contains(err.Error(), "no phase above it") {
@@ -430,7 +438,7 @@ func TestTodoWriteRejectsDroppingActiveSubStep(t *testing.T) {
 	})
 	ctx := evidence.WithLedger(context.Background(), ledger)
 
-	_, err := (todoWrite{}).Execute(ctx, json.RawMessage(`{"todos":[
+	_, err := (todoWrite{}).Execute(planmode.WithActive(ctx, true), json.RawMessage(`{"todos":[
 		{"content":"Port the parser","status":"pending"},
 		{"content":"rewrite everything","status":"in_progress","level":1}]}`))
 	if err == nil || !strings.Contains(err.Error(), "cannot be removed or replaced") {
