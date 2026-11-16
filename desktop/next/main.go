@@ -59,7 +59,7 @@ const (
 var apiPaths = map[string]bool{
 	"/events": true, "/events/replay": true, "/history": true, "/context": true, "/status": true,
 	"/sessions": true, "/checkpoints": true, "/branches": true, "/models": true,
-	"/submit": true, "/cancel": true, "/approve": true, "/answer": true,
+	"/submit": true, "/cancel": true, "/continue-response": true, "/approve": true, "/answer": true,
 	"/plan": true, "/preset": true, "/model": true, "/effort": true,
 	"/goal": true, "/resume": true, "/compact": true, "/new": true,
 	"/rewind": true, "/fork": true, "/summarize": true, "/forget": true,
@@ -81,7 +81,7 @@ var apiPaths = map[string]bool{
 // endpoint from silently answering with index.html instead of JSON — and
 // TestEveryPathTheFrontendCallsIsRouted is what keeps this list honest, because
 // the comment alone did not.
-var apiPrefixes = []string{"/mcp/", "/skills/", "/inbox/", "/account/", "/hooks/", "/memory/", "/network/", "/providers/", "/rewind/", "/extensions/", "/themes/", "/plugins/", "/appearance/", "/storage/", "/schedules/"}
+var apiPrefixes = []string{"/mcp/", "/skills/", "/inbox/", "/account/", "/hooks/", "/memory/", "/network/", "/providers/", "/rewind/", "/extensions/", "/themes/", "/plugins/", "/appearance/", "/storage/", "/schedules/", "/plan/"}
 
 // splitRuntimePath separates a pane's address from the route it is asking for:
 // /rt/r2/status is runtime r2 asking for /status. An unprefixed path belongs to

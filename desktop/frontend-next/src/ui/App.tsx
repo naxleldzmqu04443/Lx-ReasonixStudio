@@ -27,7 +27,16 @@ const NO_REPORT: PaneReport = { status: null, title: "", steer: 0, run: "idle", 
 // frames into one action. flushSync is required — the callback has to finish
 // mutating the DOM before it returns, or the transition captures the old frame.
 function swapping(apply: () => void, kind: string) {
-  if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  const root = document.documentElement;
+  // WebKitGTK can wedge its web process when a view transition enters
+  // accelerated compositing on Linux, especially on Ubuntu's NVIDIA path.
+  // The state change itself is safe, so keep the interaction and skip only the
+  // decorative transition there.
+  if (
+    root.dataset.platform === "linux" ||
+    !document.startViewTransition ||
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
     apply();
     return;
   }
@@ -35,7 +44,6 @@ function swapping(apply: () => void, kind: string) {
   // every transition regardless of what triggered it, so without the mark opening
   // settings would slide the pane too. An attribute predates view-transition
   // types by a long way, and this only needs that much of it.
-  const root = document.documentElement;
   root.dataset.vt = kind;
   document.startViewTransition(() => flushSync(apply)).finished.finally(() => {
     if (root.dataset.vt === kind) delete root.dataset.vt;
@@ -86,6 +94,7 @@ export function App({ hub }: { hub: HubPort }) {
   const [contrast, setContrast] = useState(() => localStorage.getItem("rx-contrast") ?? "");
   // 空串是「跟随语言」：中文界面本来就该比西文粗一档，样式表按 :lang 给默认。
   const [weight, setWeight] = useState(() => localStorage.getItem("rx-weight") ?? "");
+  const [setupSkipped, setSetupSkipped] = useState(() => localStorage.getItem("rx-provider-setup-skipped") === "1");
   const [setup, setSetup] = useState<ProviderSetup | null | undefined>(undefined);
   // undefined until asked; false means the opening sequence is still owed.
   const [welcomed, setWelcomed] = useState<boolean | undefined>(undefined);
@@ -497,24 +506,33 @@ export function App({ hub }: { hub: HubPort }) {
   // card rises inside it after the collapse, with the introduction still above.
   // A machine that has seen the sequence but still owes a key gets the card
   // over a still scene rather than a replay.
-  if ((!welcomed || setup?.required) && activePort) {
-    const card = setup?.required ? (
+  const setupRequired = setup?.required && !setupSkipped;
+  if ((!welcomed || setupRequired) && activePort) {
+    const finishSetup = () => {
+      setSetup(null);
+      if (!welcomed) {
+        setWelcomed(true);
+        void activePort.markWelcomed().catch(() => {});
+      }
+    };
+    const card = setup && setupRequired ? (
       <Onboarding
         port={activePort}
         setup={setup}
         onDone={() => {
-          setSetup(null);
-          if (!welcomed) {
-            setWelcomed(true);
-            void activePort.markWelcomed().catch(() => {});
-          }
+          finishSetup();
           void reloadPanes();
+        }}
+        onSkip={() => {
+          setSetupSkipped(true);
+          localStorage.setItem("rx-provider-setup-skipped", "1");
+          finishSetup();
         }}
       />
     ) : undefined;
     return (
       <Welcome
-        variant={setup?.required ? "full" : "short"}
+        variant={setupRequired ? "full" : "short"}
         replay={!welcomed}
         onDone={() => {
           setWelcomed(true);
@@ -635,6 +653,7 @@ export function App({ hub }: { hub: HubPort }) {
                   // looks blank — the next history row would take it over.
                   onSessionChanged={reloadPanes}
                   waitHintEnabled={look.waitTimeoutHintEnabled !== false}
+                  timestampsEnabled={look.sendTimestampsEnabled !== false}
                   pulse={settingsPulse}
                   findPulse={findPulse}
                   needsProject={needsProject}

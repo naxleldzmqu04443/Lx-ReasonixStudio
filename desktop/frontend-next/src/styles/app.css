@@ -1140,6 +1140,7 @@
   @keyframes symdone { 0% { transform: scale(1) } 38% { transform: scale(.86) } 100% { transform: scale(1) } }
   .hl .nm { font: var(--w-med) var(--font-compact-plus) var(--ui); color: var(--text) }
   .call[data-k="say"] .hl .nm, .call[data-k="me"] .hl .nm { font-size: var(--font-small); font-family: var(--mono); font-weight: var(--w-med); letter-spacing: .12em; text-transform: uppercase; color: var(--faint) }
+  .call[data-k="me"] .hl .ts { font-size: var(--font-small); font-family: var(--mono); font-weight: var(--w-med); letter-spacing: .12em; color: var(--muted) }
   .hl .arg { font: var(--w-reg) var(--font-small-plus) var(--mono); color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   .hl .arg[role="button"] { cursor: pointer }
   .hl .arg[role="button"]:hover { color: var(--text); text-decoration: underline dotted }
@@ -1909,6 +1910,7 @@
   @keyframes rowsweep { from { background-position: -34% 0 } to { background-position: 134% 0 } }
   /* 两个图标叠在同一格里交叉旋入，按钮不跳宽 */
   .btn.send { display: inline-flex; align-items: center; gap: 6px }
+  .btn.send[data-continue] { background: var(--net); border-color: var(--net); color: var(--bg) }
   .btn.send .ic { display: grid; width: 13px; height: 13px; flex: none }
   .btn.send .ic > svg {
     grid-area: 1 / 1; width: 13px; height: 13px; fill: none; stroke: currentColor;
@@ -1985,6 +1987,16 @@
   .srcs .r .n { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums }
   .srcs:empty { display: none }
 
+  /* 清空是这个面板自己的动作，所以它待在标题里；图标平时压暗，悬停才亮 */
+  .block[data-b="plan"] .lbl .x {
+    display: inline-flex; align-items: center; justify-content: center; align-self: center;
+    width: 21px; height: 21px; padding: 0; border: 0; border-radius: var(--r-xs);
+    background: none; color: inherit; opacity: .6; cursor: pointer;
+    transition: opacity .16s, color .16s, background .16s;
+  }
+  .block[data-b="plan"] .lbl .x svg { display: block; width: 14px; height: 14px }
+  .block[data-b="plan"] .lbl .x svg path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round }
+  .block[data-b="plan"] .lbl .x:hover { opacity: 1; color: var(--err); background: var(--overlay) }
   .planwrap { position: relative }
   /* 游标在计划上向下接力，而不是每条各自变色 —— 一眼看出「现在在这」 */
   .planwrap .cursor {
@@ -2245,6 +2257,9 @@
     justify-self: start; padding: 9px 20px; font: var(--w-med) var(--font-base) var(--ui);
     background: #DDA144; color: #171104; border: 1px solid #DDA144; border-radius: var(--r-sm);
   }
+  .onb-actions { display: flex; flex-wrap: wrap; gap: 8px }
+  .onb-go.onb-skip { background: transparent; color: #E5E7EF; border-color: rgb(255 255 255 / .25) }
+  .onb-go.onb-skip:hover:not(:disabled) { background: rgb(255 255 255 / .08) }
   .onb-go[disabled] { opacity: .45 }
   .onb-note { font: var(--w-reg) var(--font-small)/1.6 var(--ui); color: rgb(255 255 255 / .34) }
 
@@ -2262,9 +2277,9 @@
      absent from one of the two states, which is what buys the exit without
      keeping the whole settings tree mounted. */
   @supports (view-transition-name: none) {
-    .prefs { view-transition-name: prefs; animation: none }
-    [data-vt="prefs"]::view-transition-new(prefs) { animation: prefsin .34s cubic-bezier(.32, .72, 0, 1) both }
-    [data-vt="prefs"]::view-transition-old(prefs) { animation: prefsout .26s var(--ease-in) both }
+    :root:not([data-platform="linux"]) .prefs { view-transition-name: prefs; animation: none }
+    :root:not([data-platform="linux"])[data-vt="prefs"]::view-transition-new(prefs) { animation: prefsin .34s cubic-bezier(.32, .72, 0, 1) both }
+    :root:not([data-platform="linux"])[data-vt="prefs"]::view-transition-old(prefs) { animation: prefsout .26s var(--ease-in) both }
     @keyframes prefsout { to { transform: translateX(3%); opacity: 0 } }
   }
   .app[data-prefs] > .chrome, .app[data-prefs] > .cols {
@@ -2933,7 +2948,7 @@
   .pmodel-dialog form { display: flex; flex-direction: column; gap: 14px; padding: 16px }
   .pmodel-dialog label { display: flex; flex-direction: column; gap: 5px }
   .pmodel-dialog label > span { font: var(--w-reg) var(--font-small) var(--ui); color: var(--faint) }
-  .pmodel-dialog input[type="text"], .pmodel-dialog input[type="number"], .pmodel-dialog label > input:not([type]) {
+  .pmodel-dialog input[type="text"], .pmodel-dialog input[type="number"], .pmodel-dialog label > input:not([type]), .pmodel-dialog select {
     padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--r-xs);
     background: var(--raised); color: var(--text); font: var(--w-reg) var(--font-small-plus) var(--mono) }
   .pmodel-dialog input:focus { outline: 2px solid var(--focus); outline-offset: 1px }
@@ -3982,9 +3997,9 @@
      one action rather than two unrelated replacements. A named element is lifted
      out of the root snapshot; the rest of the window still crossfades. The travel
      reuses the card / panel distance, so it speaks the same language. */
-  .pane:not([data-off]) { view-transition-name: pane }
-  [data-vt="pane"]::view-transition-old(pane) { animation: paneout .2s var(--ease-in) both }
-  [data-vt="pane"]::view-transition-new(pane) { animation: panein .3s var(--ease-out) both }
+  :root:not([data-platform="linux"]) .pane:not([data-off]) { view-transition-name: pane }
+  :root:not([data-platform="linux"])[data-vt="pane"]::view-transition-old(pane) { animation: paneout .2s var(--ease-in) both }
+  :root:not([data-platform="linux"])[data-vt="pane"]::view-transition-new(pane) { animation: panein .3s var(--ease-out) both }
   @keyframes paneout { to { opacity: 0; transform: translateY(-6px) } }
   @keyframes panein { from { opacity: 0; transform: translateY(8px) } }
 
@@ -4588,3 +4603,54 @@
    reads as one rather than as another confirmation. */
 .dif-ask[data-clash] { background: color-mix(in oklab, var(--warn) 12%, var(--overlay)) }
 .dif-ask .row { display: flex; gap: 7px; flex-wrap: wrap }
+
+
+/* WebKitGTK's accelerated compositor can enter a repaint loop on Linux when
+   discrete display transitions, anchor positioning, or large filtered layers
+   are combined with an NVIDIA driver. Keep every interaction available and
+   remove only those decorative compositor paths on Linux. */
+:root[data-platform="linux"] :is(.menu, .rpick, .movemenu),
+:root[data-platform="linux"] .think::details-content {
+  transition: none;
+}
+:root[data-platform="linux"] .picker > button[aria-expanded="true"],
+:root[data-platform="linux"] .slot[aria-expanded="true"] {
+  anchor-name: none;
+}
+:root[data-platform="linux"] :is(.projmenu, .modemenu, .rpick) {
+  position-anchor: auto;
+  position-try-fallbacks: none;
+}
+:root[data-platform="linux"] .projmenu {
+  top: calc(100% + 7px); bottom: auto; left: 0;
+}
+:root[data-platform="linux"] .modemenu {
+  top: auto; bottom: calc(100% + 9px); left: 0;
+}
+:root[data-platform="linux"] .rpick {
+  top: calc(100% + 5px); bottom: auto;
+}
+
+/* Backdrop filters and large moving blur layers are also compositor-heavy on
+   WebKitGTK. Opaque fallbacks retain contrast without changing layout. */
+:root[data-platform="linux"] * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+:root[data-platform="linux"][data-bg] .flow:not([data-empty]),
+:root[data-platform="linux"][data-bg] .prefs {
+  background: var(--surface);
+}
+:root[data-platform="linux"] .image-preview-window {
+  background: var(--surface);
+}
+:root[data-platform="linux"] .image-context-menu {
+  background: var(--float);
+}
+:root[data-platform="linux"] :is(.oobe-glow, .oobe-brand, .oobe-line) {
+  filter: none !important;
+}
+:root[data-platform="linux"] .oobe-glow {
+  animation: none !important;
+  will-change: auto;
+}
