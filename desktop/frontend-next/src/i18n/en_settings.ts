@@ -195,6 +195,9 @@ export const EN_SETTINGS: Record<string, string> = {
   "留空 = 继承来源设置": "Empty = inherit source settings",
   "只覆盖这个模型的上下文上限。": "Overrides the context limit only for this model.",
   "-1 表示不发送可选的输出上限。": "-1 omits the optional output limit.",
+  "压缩思考强度": "Compaction reasoning effort",
+  "默认（模型默认思考强度）": "Default (model default)",
+  "仅用于上下文压缩，回答继续使用原来的思考强度。": "Applies to compaction only. Replies use your normal reasoning effort.",
   "自定义压缩阈值": "Custom compaction threshold",
   "勾选后这个模型覆盖全局阈值；不勾选时继承「自定义设置」里的值。":
     "When enabled, this model overrides the global threshold; otherwise it inherits the value from Custom settings.",
@@ -333,6 +336,8 @@ export const EN_SETTINGS: Record<string, string> = {
   "折叠了 {n} 条消息": "Folded {n} messages",
 
   // ── 首次连接 ─────────────────────────────────────────────────────
+  "暂时跳过": "Skip for now",
+  "跳过后可在「设置 → 连接」添加模型。": "You can add a model later in Settings → Connections.",
   "先连一个模型服务": "Connect a model service first",
   "填地址和 key，剩下的问它自己 —— 协议、模型清单、能不能读图，都是探得到的。":
     "Give it an address and a key; the rest is asked of the endpoint — protocol, model list, whether it reads images.",

@@ -20,6 +20,7 @@ export class SseLook extends SseHttp {
       completionNotificationsEnabled: look.completionNotificationsEnabled === true,
       builtinTimerEnabled: look.builtinTimerEnabled !== false,
       waitTimeoutHintEnabled: look.waitTimeoutHintEnabled !== false,
+      sendTimestampsEnabled: look.sendTimestampsEnabled !== false,
       opacity: look.wallpaper?.opacity ?? 0,
       dim: look.wallpaper?.dim ?? 0,
       focusX: look.wallpaper?.focusX ?? 0.5,

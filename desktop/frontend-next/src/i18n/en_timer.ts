@@ -21,4 +21,7 @@ export const EN_TIMER: Record<string, string> = {
   "优化内置提示词": "Optimize built-in prompt",
   "启用内置提示词的优化版本。关闭后回到原始内置提示词；中途切换会导致当前会话的前缀缓存失效。":
     "Use the optimized built-in prompt. Turning it off restores the original prompt; switching mid-session invalidates the current session's prefix cache.",
+  "发送会话时顺带发送时间": "Send message times",
+  "打开后，每条你发送的消息会附带发送时间一并交给模型，并在会话中你的名字旁显示。中途切换会导致当前会话的前缀缓存失效。":
+    "Attach the send time to every message you send for the model, and show the clock next to your name in the transcript. Switching mid-session invalidates the current session's prefix cache.",
 };

@@ -22,8 +22,11 @@ func appendBackgroundJobWaitPolicy(prompt string, enabled bool) string {
 	return prompt
 }
 
-func appendCorePolicies(prompt string) string {
+func appendCorePolicies(prompt string, optimized bool) string {
 	for _, policy := range corePolicies {
+		if optimized && policy == config.WorkPracticePolicy {
+			policy = config.OptimizedWorkPracticePolicy
+		}
 		prompt += "\n\n" + policy
 	}
 	return prompt

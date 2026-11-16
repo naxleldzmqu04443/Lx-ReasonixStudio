@@ -10,6 +10,7 @@ interface Props {
   port: AgentPort;
   setup: ProviderSetup;
   onDone: () => void;
+  onSkip: () => void;
 }
 
 // Shortcuts fill the address, nothing more. A service missing from this row is
@@ -52,7 +53,7 @@ function failed(e: unknown): Failed {
 // it belongs to is the user's business, so this asks where and with what, then
 // lets the endpoint answer the rest — protocol, model list, image support are
 // all knowable by asking, and a person cannot be expected to know them.
-export function Onboarding({ port, setup, onDone }: Props) {
+export function Onboarding({ port, setup, onDone, onSkip }: Props) {
   const [pick, setPick] = useState(SHORTCUTS[0].label);
   const [url, setUrl] = useState(SHORTCUTS[0].url);
   const [key, setKey] = useState("");
@@ -229,16 +230,23 @@ export function Onboarding({ port, setup, onDone }: Props) {
           </div>
         )}
 
-        <button
-          className="btn onb-go"
-          data-primary
-          disabled={busy || !url.trim() || !key.trim() || (!!found && !model)}
-          onClick={found ? start : connect}
-        >
-          {t(busy ? (found ? "正在保存…" : "正在连…") : found ? "开始" : "连上看看")}
-        </button>
+        <div className="onb-actions">
+          <button
+            type="button"
+            className="btn onb-go"
+            data-primary
+            disabled={busy || !url.trim() || !key.trim() || (!!found && !model)}
+            onClick={found ? start : connect}
+          >
+            {t(busy ? (found ? "正在保存…" : "正在连…") : found ? "开始" : "连上看看")}
+          </button>
+          <button type="button" className="btn onb-go onb-skip" disabled={busy} onClick={onSkip}>
+            {t("暂时跳过")}
+          </button>
+        </div>
 
         <div className="onb-note">
+          {t("跳过后可在「设置 → 连接」添加模型。")}{" "}
           {t("key 存进本机配置，不上传任何第三方。模型、推理强度、执行设定都有默认值，随时能在输入框那排改。")}
         </div>
       </div>

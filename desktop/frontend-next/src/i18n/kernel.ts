@@ -14,6 +14,7 @@ import { t } from "./index";
 const SAID: Record<string, string> = {
   // ── 忙：不是出错，是「现在不行」 ─────────────────────────────────
   "busy.switch_model": "有活儿在跑，先停下再换模型",
+  "turn.no_interrupted_response": "没有可继续的中断回复",
   "busy.change_effort": "有活儿在跑，先停下再改推理强度",
   "busy.change_workspace": "有活儿在跑，先停下再换工作区",
   "busy.reload_extensions": "有活儿在跑，先停下再重载扩展",

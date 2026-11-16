@@ -53,6 +53,10 @@ export interface Appearance {
   // Adds the background-job wait hint to the system prompt, so the AI bounds its
   // wait calls instead of blocking on a hung job. Missing means on.
   waitTimeoutHintEnabled?: boolean;
+  // Prefixes each user turn with its send time ([yyyy-MM-dd HH:mm]) before it
+  // reaches the model, and shows the clock next to the sender name in the
+  // transcript. Missing means on, matching the other prompt-side switches.
+  sendTimestampsEnabled?: boolean;
   wallpaper?: Wallpaper;
 }
 

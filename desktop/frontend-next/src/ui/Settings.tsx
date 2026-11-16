@@ -654,6 +654,17 @@ export function Settings({ port, status, theme, onTheme, contrast, onContrast, w
                   onClick={() => onLook({ ...look, waitTimeoutHintEnabled: look.waitTimeoutHintEnabled === false })}
                 />
               </div>
+              <div className="lrow">
+                <span className="tx">
+                  <span className="lb">{t("发送会话时顺带发送时间")}</span>
+                  <span className="ds">{t("打开后，每条你发送的消息会附带发送时间一并交给模型，并在会话中你的名字旁显示。中途切换会导致当前会话的前缀缓存失效。")}</span>
+                </span>
+                <Switch
+                  on={look.sendTimestampsEnabled !== false}
+                  label={t("发送会话时顺带发送时间")}
+                  onClick={() => onLook({ ...look, sendTimestampsEnabled: look.sendTimestampsEnabled === false })}
+                />
+              </div>
               <CompactionRatio port={port} onChanged={onChanged} />
             </Group>
           )}

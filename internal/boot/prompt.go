@@ -53,7 +53,8 @@ func buildPromptAssembly(ctx context.Context, opts Options, cfg *config.Config, 
 	if st, ok := outputstyle.Resolve(cfg.Agent.OutputStyle, outputstyle.Dirs()); ok {
 		sysPrompt = outputstyle.Apply(sysPrompt, st)
 	}
-	sysPrompt = appendCorePolicies(sysPrompt)
+	optimizePrompt := cfg.DesktopWaitTimeoutHintEnabled()
+	sysPrompt = appendCorePolicies(sysPrompt, optimizePrompt)
 	// Role settings and the workspace path both ride the per-turn transient user
 	// blocks instead of landing here, so this prefix is identical for every
 	// project and session on the machine and they share one cache entry.
@@ -81,7 +82,7 @@ func buildPromptAssembly(ctx context.Context, opts Options, cfg *config.Config, 
 		}
 	}
 	sysPrompt = appendOfflineEnvironmentNote(sysPrompt, cfg.Environment.Offline)
-	sysPrompt = appendBackgroundJobWaitPolicy(sysPrompt, cfg.DesktopWaitTimeoutHintEnabled())
+	sysPrompt = appendBackgroundJobWaitPolicy(sysPrompt, optimizePrompt)
 
 	// Memory folds in exactly here, once, becoming part of the durable prefix,
 	// so it costs nothing per turn. Mid-session changes ride the controller's

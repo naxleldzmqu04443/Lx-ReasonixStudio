@@ -8,10 +8,18 @@ import (
 	"reasonix/internal/config"
 )
 
-func TestBuildAppendsWorkPracticePolicyToCustomSystemPrompt(t *testing.T) {
-	dir := robustTempDir(t)
-	t.Chdir(dir)
-	writeFile(t, dir, "reasonix.toml", `
+func TestBuildSelectsWorkPracticePolicyWithPromptOptimization(t *testing.T) {
+	for _, tc := range []struct {
+		name, setting, want, absent string
+	}{
+		{"default", "", config.OptimizedWorkPracticePolicy, config.WorkPracticePolicy},
+		{"enabled", "true", config.OptimizedWorkPracticePolicy, config.WorkPracticePolicy},
+		{"disabled", "false", config.WorkPracticePolicy, config.OptimizedWorkPracticePolicy},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := robustTempDir(t)
+			t.Chdir(dir)
+			contents := `
 default_model = "test-model"
 
 [agent]
@@ -23,23 +31,25 @@ kind = "openai"
 base_url = "https://example.invalid"
 model = "x"
 api_key_env = "REASONIX_TEST_KEY_UNSET"
-`)
-
-	ctrl, err := Build(context.Background(), Options{})
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	defer ctrl.Close()
-
-	sys := systemMessage(ctrl.History())
-	for _, want := range []string{"Work practices:", "implement exactly that", "review the final diff"} {
-		if !strings.Contains(sys, want) {
-			t.Fatalf("work practice policy missing %q from custom system prompt:\n%s", want, sys)
-		}
-	}
-	if strings.Index(sys, config.UserDecisionPolicy) >= strings.Index(sys, config.WorkPracticePolicy) ||
-		strings.Index(sys, config.WorkPracticePolicy) >= strings.Index(sys, config.LanguagePolicy) {
-		t.Fatal("policy order must be user-decision < work-practice < language")
+`
+			if tc.setting != "" {
+				contents += "\n[desktop]\nwait_timeout_hint_enabled = " + tc.setting + "\n"
+			}
+			writeFile(t, dir, "reasonix.toml", contents)
+			ctrl, err := Build(context.Background(), Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ctrl.Close()
+			sys := systemMessage(ctrl.History())
+			wantPrefix := strings.Join([]string{"BASE", config.UserDecisionPolicy, tc.want, config.ToolBatchPolicy, config.LanguagePolicy}, "\n\n")
+			if !strings.HasPrefix(sys, wantPrefix) || strings.Contains(sys, tc.absent) {
+				t.Fatalf("unexpected policy selection:\n%s", sys)
+			}
+			if got := strings.Contains(sys, config.BackgroundJobWaitPolicy); got != (tc.setting != "false") {
+				t.Fatalf("wait hint present = %t for setting %q", got, tc.setting)
+			}
+		})
 	}
 }
 

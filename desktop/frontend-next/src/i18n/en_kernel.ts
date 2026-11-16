@@ -8,6 +8,7 @@ export const EN_KERNEL: Record<string, string> = {
     "That image format will not work — use PNG, JPEG, WebP, AVIF or GIF",
   "图片是空的": "The image is empty",
   "有活儿在跑，先停下再换模型": "Something is running — stop it before switching models",
+  "没有可继续的中断回复": "There is no interrupted response to continue",
   "有活儿在跑，先停下再改推理强度": "Something is running — stop it before changing the reasoning effort",
   "{provider} 没说自己有哪些推理强度档位。要有，得在它的配置块里写 reasoning_protocol 或 supported_efforts":
     "{provider} names no reasoning-effort levels. To give it some, set reasoning_protocol or supported_efforts in its config block",
