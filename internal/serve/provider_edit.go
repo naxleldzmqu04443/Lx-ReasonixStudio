@@ -166,6 +166,7 @@ func (s *Server) editProviderModel(w http.ResponseWriter, r *http.Request) {
 		MaxOutputTokens  int     `json:"maxOutputTokens"`
 		CompactRatio     float64 `json:"compactRatio"`
 		CustomCompaction *bool   `json:"customCompaction"`
+		CompactionEffort *string `json:"compactionEffort"`
 		Vision           bool    `json:"vision"`
 	}
 	if !decodeProviderBody(w, r, &body) {
@@ -232,7 +233,15 @@ func (s *Server) editProviderModel(w http.ResponseWriter, r *http.Request) {
 	override.ContextWindow = body.ContextWindow
 	override.MaxOutputTokens = body.MaxOutputTokens
 	override.CompactRatio = body.CompactRatio
-	if override.ContextWindow == 0 && override.MaxOutputTokens == 0 && override.CompactRatio == 0 &&
+	if body.CompactionEffort != nil {
+		level, err := normalizeCompactionEffort(entry, model, *body.CompactionEffort)
+		if err != nil {
+			refuse(w, http.StatusBadRequest, "effort.unsupported_level", err.Error(), nil)
+			return
+		}
+		override.CompactionEffort = level
+	}
+	if override.ContextWindow == 0 && override.MaxOutputTokens == 0 && override.CompactRatio == 0 && override.CompactionEffort == "" &&
 		override.Vision == nil && override.ReasoningProtocol == "" && len(override.SupportedEfforts) == 0 && override.DefaultEffort == "" {
 		delete(entry.ModelOverrides, model)
 	} else {
@@ -261,6 +270,7 @@ func (s *Server) editProviderModel(w http.ResponseWriter, r *http.Request) {
 		"contextWindow":    override.ContextWindow,
 		"maxOutputTokens":  override.MaxOutputTokens,
 		"compactRatio":     override.CompactRatio,
+		"compactionEffort": override.CompactionEffort,
 		"customCompaction": customCompaction,
 		"vision":           body.Vision,
 	})
@@ -328,12 +338,18 @@ func applyProviderCompatibility(entry *config.ProviderEntry, contextWindow, maxO
 			override.ContextWindow = limit.ContextWindow
 			override.MaxOutputTokens = limit.MaxOutputTokens
 			override.CompactRatio = limit.CompactRatio
+			level, err := normalizeCompactionEffort(entry, model, limit.CompactionEffort)
+			if err != nil {
+				return err
+			}
+			override.CompactionEffort = level
 		} else {
 			override.ContextWindow = 0
 			override.MaxOutputTokens = 0
 			override.CompactRatio = 0
+			override.CompactionEffort = ""
 		}
-		if override.ContextWindow == 0 && override.MaxOutputTokens == 0 && override.CompactRatio == 0 && override.Vision == nil && override.ReasoningProtocol == "" && len(override.SupportedEfforts) == 0 && override.DefaultEffort == "" {
+		if override.ContextWindow == 0 && override.MaxOutputTokens == 0 && override.CompactRatio == 0 && override.CompactionEffort == "" && override.Vision == nil && override.ReasoningProtocol == "" && len(override.SupportedEfforts) == 0 && override.DefaultEffort == "" {
 			delete(entry.ModelOverrides, model)
 		} else {
 			entry.ModelOverrides[model] = override
@@ -352,8 +368,12 @@ func applyProviderCompatibility(entry *config.ProviderEntry, contextWindow, maxO
 		if limit.CompactRatio != 0 && !validDesktopCompactionRatio(limit.CompactRatio) {
 			return fmt.Errorf("model %q compact ratio must be between 0.10 and 0.90 with at most two decimal places", model)
 		}
-		if _, ok := entry.ModelOverrides[model]; !ok && (limit.ContextWindow != 0 || limit.MaxOutputTokens != 0 || limit.CompactRatio != 0) {
-			entry.ModelOverrides[model] = config.ProviderModelOverride{ContextWindow: limit.ContextWindow, MaxOutputTokens: limit.MaxOutputTokens, CompactRatio: limit.CompactRatio}
+		level, err := normalizeCompactionEffort(entry, model, limit.CompactionEffort)
+		if err != nil {
+			return err
+		}
+		if _, ok := entry.ModelOverrides[model]; !ok && (limit.ContextWindow != 0 || limit.MaxOutputTokens != 0 || limit.CompactRatio != 0 || level != "") {
+			entry.ModelOverrides[model] = config.ProviderModelOverride{ContextWindow: limit.ContextWindow, MaxOutputTokens: limit.MaxOutputTokens, CompactRatio: limit.CompactRatio, CompactionEffort: level}
 		}
 	}
 	if len(entry.ModelOverrides) == 0 {

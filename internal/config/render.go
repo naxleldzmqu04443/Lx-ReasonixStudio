@@ -1571,6 +1571,9 @@ func renderModelOverride(ov ProviderModelOverride) string {
 	if ov.MaxOutputTokens != 0 {
 		parts = append(parts, fmt.Sprintf("max_output_tokens = %d", ov.MaxOutputTokens))
 	}
+	if ov.CompactionEffort != "" {
+		parts = append(parts, fmt.Sprintf("compaction_effort = %q", ov.CompactionEffort))
+	}
 	if ov.CompactRatio > 0 {
 		parts = append(parts, fmt.Sprintf("compact_ratio = %s", formatFloat(ov.CompactRatio)))
 	}
@@ -1578,7 +1581,7 @@ func renderModelOverride(ov ProviderModelOverride) string {
 }
 
 func modelOverrideEmpty(ov ProviderModelOverride) bool {
-	return ov.ReasoningProtocol == "" && len(ov.SupportedEfforts) == 0 && ov.DefaultEffort == "" && ov.Vision == nil && ov.ContextWindow <= 0 && ov.MaxOutputTokens == 0 && ov.CompactRatio == 0
+	return ov.ReasoningProtocol == "" && len(ov.SupportedEfforts) == 0 && ov.DefaultEffort == "" && ov.Vision == nil && ov.ContextWindow <= 0 && ov.MaxOutputTokens == 0 && ov.CompactRatio == 0 && ov.CompactionEffort == ""
 }
 
 func hasPositiveIntMap(m map[string]int) bool {

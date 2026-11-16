@@ -2211,6 +2211,7 @@ type legacyDeepSeekModelFields struct {
 	maxOutputTokens      int
 	compactRatioSet      bool
 	compactRatio         float64
+	compactionEffort     string
 	priceSet             bool
 	price                *provider.Pricing
 	reasoningProtocolSet bool
@@ -2305,6 +2306,7 @@ func legacyDeepSeekModelFieldProjection(entry *ProviderEntry, model string) (leg
 			out.compactRatioSet = true
 			out.compactRatio = override.CompactRatio
 		}
+		out.compactionEffort = override.CompactionEffort
 		if strings.TrimSpace(override.ReasoningProtocol) != "" {
 			out.reasoningProtocolSet = true
 			out.reasoningProtocol = strings.TrimSpace(override.ReasoningProtocol)
@@ -2320,7 +2322,7 @@ func legacyDeepSeekModelFieldProjection(entry *ProviderEntry, model string) (leg
 			out.vision = *override.Vision
 		}
 	}
-	return out, listed || out.contextWindowSet || out.maxOutputTokensSet || out.compactRatioSet || out.priceSet ||
+	return out, listed || out.contextWindowSet || out.maxOutputTokensSet || out.compactRatioSet || out.compactionEffort != "" || out.priceSet ||
 		out.reasoningProtocolSet || out.supportedEffortsSet || out.defaultEffortSet || out.visionSet
 }
 
@@ -2337,6 +2339,7 @@ func legacyDeepSeekModelFieldProjectionsCompatible(a, b legacyDeepSeekModelField
 	return (!a.contextWindowSet || !b.contextWindowSet || a.contextWindow == b.contextWindow) &&
 		(!a.maxOutputTokensSet || !b.maxOutputTokensSet || a.maxOutputTokens == b.maxOutputTokens) &&
 		(!a.compactRatioSet || !b.compactRatioSet || a.compactRatio == b.compactRatio) &&
+		(a.compactionEffort == "" || b.compactionEffort == "" || a.compactionEffort == b.compactionEffort) &&
 		(!a.priceSet || !b.priceSet || reflect.DeepEqual(a.price, b.price)) &&
 		(!a.reasoningProtocolSet || !b.reasoningProtocolSet || a.reasoningProtocol == b.reasoningProtocol) &&
 		(!a.supportedEffortsSet || !b.supportedEffortsSet || slices.Equal(a.supportedEfforts, b.supportedEfforts)) &&
@@ -2432,6 +2435,9 @@ func mergeProviderModelOverride(dst *ProviderModelOverride, src ProviderModelOve
 	}
 	if src.MaxOutputTokens != 0 {
 		dst.MaxOutputTokens = src.MaxOutputTokens
+	}
+	if src.CompactionEffort != "" {
+		dst.CompactionEffort = src.CompactionEffort
 	}
 	if src.CompactRatio >= 0.1 && src.CompactRatio <= 0.9 {
 		dst.CompactRatio = src.CompactRatio

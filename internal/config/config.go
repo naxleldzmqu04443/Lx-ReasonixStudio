@@ -484,6 +484,12 @@ func (c *Config) DesktopWaitTimeoutHintEnabled() bool {
 	return c == nil || c.Desktop.WaitTimeoutHintEnabled == nil || *c.Desktop.WaitTimeoutHintEnabled
 }
 
+// DesktopSendTimestampsEnabled defaults on: user turns carry their send time
+// unless the desktop timestamp switch is explicitly turned off.
+func (c *Config) DesktopSendTimestampsEnabled() bool {
+	return c == nil || c.Desktop.SendTimestampsEnabled == nil || *c.Desktop.SendTimestampsEnabled
+}
+
 // DesktopConversationWidth returns the normalized desktop conversation width.
 // Unknown and missing values fall back to standard for backward compatibility.
 func (c *Config) DesktopConversationWidth() string {
@@ -1468,7 +1474,8 @@ type ProviderModelOverride struct {
 	MaxOutputTokens int `toml:"max_output_tokens"`
 	// CompactRatio overrides agent.compact_ratio for this model. Zero inherits
 	// the global setting; a stored override is constrained to 0.10–0.90.
-	CompactRatio float64 `toml:"compact_ratio"`
+	CompactRatio     float64 `toml:"compact_ratio"`
+	CompactionEffort string  `toml:"compaction_effort"`
 }
 
 // ModelList returns the models this provider exposes: the explicit `models` list,

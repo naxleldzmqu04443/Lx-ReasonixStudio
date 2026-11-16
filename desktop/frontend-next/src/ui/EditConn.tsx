@@ -100,6 +100,7 @@ function EditConn({
         contextWindow,
         maxOutputTokens,
         compactRatio,
+        compactionEffort: draft.compactionEffort,
         customCompaction,
         vision: draft.vision,
       });
@@ -111,6 +112,8 @@ function EditConn({
         contextWindow: saved.contextWindow ?? 0,
         maxOutputTokens: saved.maxOutputTokens ?? 0,
         compactRatio: saved.customCompaction ? saved.compactRatio ?? 0 : 0,
+        compactionEffort: saved.compactionEffort ?? "",
+        efforts: limits[draft.model]?.efforts,
       };
       setModels(nextModels);
       setPicked(nextPicked);
@@ -214,7 +217,9 @@ function EditConn({
           maxOutputTokens: limits[modelDialog]?.maxOutputTokens ? String(limits[modelDialog].maxOutputTokens) : "",
           customCompaction: Boolean(limits[modelDialog]?.compactRatio),
           compactionRatio: limits[modelDialog]?.compactRatio ? String(limits[modelDialog].compactRatio) : "",
+          compactionEffort: limits[modelDialog]?.compactionEffort ?? "",
           vision: vision.includes(modelDialog) }}
+        efforts={limits[modelDialog]?.efforts}
         isNew={!models.includes(modelDialog)} duplicate={(model) => models.includes(model)} visionLocked={visionLocked(modelDialog)}
         busy={saving} error={modelError} onClose={() => setModelDialog(null)} onApply={applyModel}
         onDelete={models.includes(modelDialog) ? () => { setModels((cur) => cur.filter((m) => m !== modelDialog)); setPicked((cur) => cur.filter((m) => m !== modelDialog)); setVision((cur) => cur.filter((m) => m !== modelDialog)); setModelDialog(null); } : undefined}

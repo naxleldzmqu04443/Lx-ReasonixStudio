@@ -105,20 +105,25 @@ type providerView struct {
 }
 
 type providerModelLimitsView struct {
-	ContextWindow   int     `json:"contextWindow,omitempty"`
-	MaxOutputTokens int     `json:"maxOutputTokens,omitempty"`
-	CompactRatio    float64 `json:"compactRatio,omitempty"`
+	ContextWindow    int      `json:"contextWindow,omitempty"`
+	MaxOutputTokens  int      `json:"maxOutputTokens,omitempty"`
+	CompactRatio     float64  `json:"compactRatio,omitempty"`
+	CompactionEffort string   `json:"compactionEffort,omitempty"`
+	Efforts          []string `json:"efforts,omitempty"`
 }
 
 func modelLimitsOf(p *config.ProviderEntry) map[string]providerModelLimitsView {
 	out := make(map[string]providerModelLimitsView)
 	for model, override := range p.ModelOverrides {
-		if override.ContextWindow != 0 || override.MaxOutputTokens != 0 || override.CompactRatio != 0 {
-			out[model] = providerModelLimitsView{ContextWindow: override.ContextWindow, MaxOutputTokens: override.MaxOutputTokens, CompactRatio: override.CompactRatio}
+		if override.ContextWindow != 0 || override.MaxOutputTokens != 0 || override.CompactRatio != 0 || override.CompactionEffort != "" {
+			out[model] = providerModelLimitsView{ContextWindow: override.ContextWindow, MaxOutputTokens: override.MaxOutputTokens, CompactRatio: override.CompactRatio, CompactionEffort: override.CompactionEffort}
 		}
 	}
-	if len(out) == 0 {
-		return nil
+	for _, model := range p.ChatModelList() {
+		cap := p.CompactionEffortCapability(model)
+		limits := out[model]
+		limits.Efforts = cap.Levels
+		out[model] = limits
 	}
 	return out
 }
