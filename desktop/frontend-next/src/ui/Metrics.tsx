@@ -87,7 +87,7 @@ const Rail = memo(function Rail({
         <Jobs jobs={jobs} />
         <Mcp servers={mcp} onOpen={onSettings} />
         <Extensions panels={panels} views={views} onInvoke={onExtInvoke} onMove={onMoveSurface} />
-        <Plan steps={plan} />
+        <Plan steps={plan} port={port} />
         <Files changes={changes} yolo={yolo} tree={tree} />
       </div>
     </>

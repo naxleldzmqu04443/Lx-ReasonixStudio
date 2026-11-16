@@ -507,6 +507,13 @@ export class MockPort extends MockTheme implements AgentPort {
     this.timer = window.setTimeout(this.step, SCRIPT[0].wait);
   }
 
+  async continueResponse() {
+    if (this.state.running) return;
+    this.state.running = true;
+    this.at = 0;
+    this.timer = window.setTimeout(this.step, SCRIPT[0].wait);
+  }
+
   async cancel() {
     window.clearTimeout(this.timer);
     this.state.running = false;
@@ -538,6 +545,9 @@ export class MockPort extends MockTheme implements AgentPort {
 
   async setPlanMode(on: boolean) {
     this.state.plan = on;
+  }
+  async clearPlan() {
+    // The mock keeps no task list, so there is nothing here to drop.
   }
   async setApprovalMode(mode: ApprovalMode) {
     this.state.toolApprovalMode = mode;

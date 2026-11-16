@@ -656,6 +656,7 @@ func TestTodoWriteOnlyTurnMayEndWithIncompleteTodos(t *testing.T) {
 	}}
 	a := New(prov, reg, NewSession(""), Options{}, event.Discard)
 
+	a.SetPlanMode(true)
 	if err := a.Run(context.Background(), "create a todo list only"); err != nil {
 		t.Fatalf("Run: %v", err)
 	}

@@ -111,13 +111,20 @@ func (s *deferredStreamSink) Discard() {
 // steer queue, active-turn timestamp).
 func (a *Agent) beginRunTurn(ctx context.Context, input string) (rawInput string, state *turnRuntime) {
 	rawInput = RawUserInput(ctx, input)
+	previous, continuing := provider.Message{}, isResponseContinuation(ctx)
+	if continuing {
+		previous, _ = a.InterruptedResponse()
+		rawInput = UserMessageText(previous)
+	}
 	providerInput := input
+	recovery := a.pendingInterruptedRecovery()
+	guidance := a.pendingInterruptedGuidance()
 	// A fresh user turn starts from zeroed per-turn host state; the new turn's
 	// values are computed below. Cross-turn state (checkpoint, scope, failure
 	// budgets) lives in taskRuntime and is reconciled there.
 	a.turn = turnRuntime{}
 	scope, scoped := DeliveryExecutionScopeFromContext(ctx)
-	preserveEvidence := a.pending.preserveEvidence
+	preserveEvidence := a.pending.preserveEvidence || continuing
 	// A run that starts with a pending readiness recovery (or an explicit
 	// evidence-preserving continuation) and then passes readiness counts as a
 	// recovery in the final audit.
@@ -199,17 +206,38 @@ func (a *Agent) beginRunTurn(ctx context.Context, input string) (rawInput string
 	// A cancelled/error turn leaves a provider-excluded recovery record at the
 	// transcript tail. Fold its bounded facts into this new user turn exactly
 	// once; the user's raw text remains the classifier source above.
-	providerInput = withInterruptedRecovery(providerInput, a.pendingInterruptedRecovery())
+	providerInput = withInterruptedRecovery(providerInput, recovery)
 	a.svc.sink.Emit(event.Event{Kind: event.TurnStarted})
 	a.emitTurnPhase(event.TurnPhaseWorking)
+	if continuing {
+		if len(guidance) > 0 {
+			guidanceText := strings.Join(guidance, "\n\n")
+			guidanceInput := withInterruptedRecovery(guidanceText, recovery)
+			guidanceInput = a.withTurnPreferences(midTurnSteerMessage(guidanceInput, false))
+			a.sess.conversation.Add(provider.Message{
+				Role: provider.RoleUser, Content: guidanceInput,
+				RawContent: guidanceText, CreatedAt: time.Now().UnixMilli(),
+			})
+		}
+		a.activeTurnCreatedAt.Store(previous.CreatedAt)
+		a.turn.input = previous.Content
+		a.turn.budget = runBudget{started: time.Now()}
+		return rawInput, &a.turn
+	}
 	input = a.withTurnPreferences(providerInput)
+	// Desktop timestamp switch: prefix the model-visible turn with its send
+	// time. The prefix rides Content only — RawContent keeps the user's exact
+	// text for history, titles and rewind stripping.
+	userCreatedAt := time.Now().UnixMilli()
+	if a.agentConfig.sendTimestampsEnabled {
+		input = "[" + time.UnixMilli(userCreatedAt).Format("2006-01-02 15:04") + "] " + input
+	}
 	// Persist the short execution-policy block in provider Content; keep the
 	// original user text in RawContent for history/title/rewind stripping.
 	policyBlock := taskpolicy.ExecutionPolicyBlock(a.turn.policy)
 	if !strings.Contains(input, "<execution-policy") {
 		input = strings.TrimSpace(input) + "\n\n" + policyBlock
 	}
-	userCreatedAt := time.Now().UnixMilli()
 	a.activeTurnCreatedAt.Store(userCreatedAt)
 	rawContent := rawInput
 	if rawContent == "" {
@@ -278,7 +306,8 @@ func (a *Agent) runToolLoop(ctx context.Context, state *turnRuntime) error {
 			// Exhausted stream retries (or a non-retryable error): persist one
 			// bounded LocalOnly recovery record for the next real user message.
 			// Intermediate failed attempts never wrote session state.
-			a.recordInterruptedDisplay(text, reasoning, partialCalls, true, state.workDurationMs())
+			resumable := streamed.attemptID != "" && provider.IsRetryableFailure(err) && ctx.Err() == nil
+			a.recordInterruptedDisplay(text, reasoning, partialCalls, true, state.workDurationMs(), resumable)
 			return err
 		}
 		a.sess.lastPrefixShape = prefixShape
@@ -614,7 +643,7 @@ func (a *Agent) handleToolRound(ctx context.Context, state *turnRuntime, step in
 	// If the context was cancelled during tool execution, return after storing
 	// the batch results so the session keeps paired tool-call history.
 	if ctx.Err() != nil {
-		a.recordInterruptedDisplay("", "", nil, true, state.workDurationMs())
+		a.recordInterruptedDisplay("", "", nil, true, state.workDurationMs(), false)
 		return false, ctx.Err()
 	}
 	if len(unavailableContextTools) > 0 {

@@ -417,7 +417,7 @@ export interface WireEvent {
   checkpointTurn?: number;
   // recovery_paused is no longer emitted; sessions recorded before the retry
   // budgets were removed still carry it, so a reader has to render it.
-  outcome?: "final_readiness" | "recovery_paused";
+  outcome?: "final_readiness" | "recovery_paused" | "stream_interrupted";
   phase?: string;
   retryAttempt?: number;
   retryMax?: number;

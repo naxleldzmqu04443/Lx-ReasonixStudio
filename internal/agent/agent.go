@@ -897,7 +897,8 @@ type Options struct {
 	// TriageProvider answers the host's small classifications (an unrecognized
 	// shell command's read-only status, so far). nil leaves the static verdict
 	// standing rather than borrowing the turn's own provider mid-conversation.
-	TriageProvider provider.Provider
+	TriageProvider     provider.Provider
+	CompactionProvider provider.Provider
 	// TriageModelRef and TriagePricing describe TriageProvider, so a
 	// classification is reported as what it was and priced at the tier it ran
 	// on rather than the turn's.
@@ -952,6 +953,12 @@ type Options struct {
 	// of waiting forever. False (or unstamped contexts) preserve the original
 	// wait-until-finished behavior exactly.
 	WaitTimeoutHintEnabled bool
+
+	// SendTimestampsEnabled mirrors the desktop timestamp switch: when true,
+	// each persisted user turn is prefixed with its send time
+	// ([yyyy-MM-dd HH:mm]) so the model can reason about when messages were
+	// written. False preserves the byte-exact wire format without prefixes.
+	SendTimestampsEnabled bool
 
 	// Hooks fires PreToolUse / PostToolUse shell hooks around tool calls. nil
 	// disables hook firing.
@@ -1114,24 +1121,25 @@ func New(prov provider.Provider, tools *tool.Registry, session *Session, opts Op
 		svc: newAgentServices(prov, tools, sink, gate, planModeReadOnlyTrust,
 			sandboxEscapeApprover, configWriteApprover, hooks, opts),
 		agentConfig: agentConfig{
-			maxSteps:           opts.MaxSteps,
-			maxStepsKey:        maxStepsKey,
-			reasoningByteLimit: reasoningByteLimit,
-			maxOutputTokens:    opts.MaxOutputTokens,
-			temperature:        opts.Temperature,
-			usageSource:        usageSourceOrDefault(opts.UsageSource, event.UsageSourceExecutor),
-			modelRef:           strings.TrimSpace(opts.ModelRef),
-			workspaceID:        strings.TrimSpace(opts.WorkspaceID),
-			classifierTaskText: opts.ClassifierTaskText,
-			writeWorkspaceRoot: strings.TrimSpace(opts.WriteWorkspaceRoot),
-			subagentDepth:      subagentDepth,
-			maxSubagentDepth:   maxSubagentDepth,
-			contextWindow:      opts.ContextWindow,
-			compactRatio:       opts.CompactRatio,
-			recentKeep:         opts.RecentKeep,
-			budgets:            opts.CompactionBudgets,
-			archiveDir:         opts.ArchiveDir,
+			maxSteps:               opts.MaxSteps,
+			maxStepsKey:            maxStepsKey,
+			reasoningByteLimit:     reasoningByteLimit,
+			maxOutputTokens:        opts.MaxOutputTokens,
+			temperature:            opts.Temperature,
+			usageSource:            usageSourceOrDefault(opts.UsageSource, event.UsageSourceExecutor),
+			modelRef:               strings.TrimSpace(opts.ModelRef),
+			workspaceID:            strings.TrimSpace(opts.WorkspaceID),
+			classifierTaskText:     opts.ClassifierTaskText,
+			writeWorkspaceRoot:     strings.TrimSpace(opts.WriteWorkspaceRoot),
+			subagentDepth:          subagentDepth,
+			maxSubagentDepth:       maxSubagentDepth,
+			contextWindow:          opts.ContextWindow,
+			compactRatio:           opts.CompactRatio,
+			recentKeep:             opts.RecentKeep,
+			budgets:                opts.CompactionBudgets,
+			archiveDir:             opts.ArchiveDir,
 			waitTimeoutHintEnabled: opts.WaitTimeoutHintEnabled,
+			sendTimestampsEnabled:  opts.SendTimestampsEnabled,
 		},
 		sess: sessionRuntime{
 			conversation: session,
@@ -1469,6 +1477,33 @@ func (a *Agent) emitTodoState(todos []evidence.TodoItem, itemIndex int) {
 	a.svc.sink.Emit(event.Event{Kind: event.ToolDispatch, Tool: t})
 	t.Output = "task list advanced by complete_step"
 	a.svc.sink.Emit(event.Event{Kind: event.ToolResult, Tool: t})
+}
+
+// RecordHostTodoWrite appends a host-authored todo_write — the call and its
+// result — to the session, so a rebuild re-derives the state the host just
+// applied instead of the model's previous list. Synthetic todo_write *events*
+// are not transcript, which is why the panel and a rebuild disagree after a
+// host-side change. The caller must hold no running turn: a call inserted
+// between a model call and its result breaks the provider's tool pairing.
+func (a *Agent) RecordHostTodoWrite(args, output string) {
+	if a == nil {
+		return
+	}
+	sess := a.Session()
+	if sess == nil {
+		return
+	}
+	id := fmt.Sprintf("host-todo-%d", a.hostAdvanceSeq.Add(1))
+	sess.Add(provider.Message{
+		Role:      provider.RoleAssistant,
+		ToolCalls: []provider.ToolCall{{ID: id, Name: "todo_write", Arguments: args}},
+	})
+	sess.Add(provider.Message{
+		Role:       provider.RoleTool,
+		ToolCallID: id,
+		Name:       "todo_write",
+		Content:    output,
+	})
 }
 
 // RebuildTodoState re-derives canonical task state from the current session
@@ -1912,7 +1947,7 @@ func upsertPartialToolCall(calls []provider.ToolCall, call provider.ToolCall) []
 	return append(calls, call)
 }
 
-func (a *Agent) recordInterruptedDisplay(text, reasoning string, calls []provider.ToolCall, pending bool, workDurationMs int64) {
+func (a *Agent) recordInterruptedDisplay(text, reasoning string, calls []provider.ToolCall, pending bool, workDurationMs int64, resumable bool) {
 	displayCalls := make([]provider.ToolCall, 0, len(calls))
 	interrupted := make([]string, 0, len(calls))
 	seen := make(map[string]struct{}, len(calls))
@@ -1939,6 +1974,7 @@ func (a *Agent) recordInterruptedDisplay(text, reasoning string, calls []provide
 		LocalOnly:        true,
 		InterruptedTurn: &provider.InterruptedTurnRecovery{
 			Pending:                 pending,
+			Resumable:               resumable,
 			InterruptedTools:        interrupted,
 			DroppedPartialText:      strings.TrimSpace(text) != "",
 			DroppedPartialReasoning: strings.TrimSpace(reasoning) != "",

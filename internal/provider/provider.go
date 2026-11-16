@@ -146,6 +146,7 @@ type DecisionReceipt struct {
 // display and is never copied into the recovery prompt.
 type InterruptedTurnRecovery struct {
 	Pending                 bool                     `json:"pending,omitempty"`
+	Resumable               bool                     `json:"resumable,omitempty"`
 	CompletedTools          []InterruptedToolSummary `json:"completed_tools,omitempty"`
 	InterruptedTools        []string                 `json:"interrupted_tools,omitempty"`
 	DroppedPartialText      bool                     `json:"dropped_partial_text,omitempty"`

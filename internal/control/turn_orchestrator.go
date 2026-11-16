@@ -31,6 +31,7 @@ type orchestratedTurn struct {
 	display          string
 	editedOriginal   string
 	synthetic        bool
+	continueResponse bool
 	goalContinuation *goalContinuationSnapshot
 }
 
@@ -279,6 +280,9 @@ func (o *turnOrchestrator) runOrchestratedTurn(ctx context.Context, turn orchest
 	if !turn.synthetic {
 		c.beginRecoveryEpisode()
 	}
+	if turn.continueResponse {
+		ctx = agent.WithResponseContinuation(ctx)
+	}
 	err = c.runner.Run(ctx, modelInput)
 	c.captureGoalRunWorkDuration(startMessages)
 	c.persistGoalDeliveryCheckpoint()
@@ -288,6 +292,9 @@ func (o *turnOrchestrator) runOrchestratedTurn(ctx context.Context, turn orchest
 		// but is marked local-only, and a bounded recovery summary is folded into
 		// the next real user turn (#5499, #6680).
 		if errors.Is(err, context.Canceled) && c.CancelRequested() {
+			if turn.continueResponse {
+				return err
+			}
 			if turn.synthetic || IsSyntheticUserMessage(turn.raw) {
 				c.stripInterruptedSyntheticTurnMessagesAfter(startMessages)
 			} else {
@@ -296,7 +303,7 @@ func (o *turnOrchestrator) runOrchestratedTurn(ctx context.Context, turn orchest
 					Content:   input,
 					Images:    append([]string(nil), images.userImages...),
 					CreatedAt: time.Now().UnixMilli(),
-				})
+				}, true)
 			}
 		} else if !turn.synthetic && !IsSyntheticUserMessage(turn.raw) && c.hasInterruptedDisplayAfter(startMessages, provider.Message{
 			Role: provider.RoleUser, Content: input,
@@ -309,7 +316,7 @@ func (o *turnOrchestrator) runOrchestratedTurn(ctx context.Context, turn orchest
 				Content:   input,
 				Images:    append([]string(nil), images.userImages...),
 				CreatedAt: time.Now().UnixMilli(),
-			})
+			}, false)
 		}
 		return err
 	}

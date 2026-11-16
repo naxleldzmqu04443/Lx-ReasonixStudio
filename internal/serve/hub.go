@@ -397,7 +397,9 @@ func (h *Hub) openRuntime(w http.ResponseWriter, r *http.Request) {
 	}
 	rt, err := h.Open(r.Context(), req)
 	if err != nil {
-		writeErr(w, http.StatusConflict, err)
+		// Opening can fail while resolving a workspace, assembling a runtime, or
+		// replaying history. It is not inherently a session-occupancy conflict.
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	writeJSON(w, rt.view())

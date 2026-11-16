@@ -528,6 +528,10 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	compactionProv, err := resolveCompactionProvider(effectiveResolver, cfg, proxySpec, entry, modelRef)
+	if err != nil {
+		return nil, err
+	}
 	timer.mark("provider")
 	shell := sandbox.ResolveShell(cfg.Tools.Shell.Prefer, cfg.Tools.Shell.Path, stderr)
 
@@ -1032,6 +1036,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		CapabilityAudit:              capAudit,
 		ContextWindow:                entry.ContextWindow,
 		CompactRatio:                 compactRatio,
+		CompactionProvider:           compactionProv,
 		ContextEditing:               cfg.Agent.ContextEditing,
 		RecentKeep:                   cfg.Agent.RecentKeep,
 		CompactionBudgets:            compactionBudgets(cfg),
@@ -1043,6 +1048,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		MaxSubagentDepth:             sub.maxDepth,
 		MissingReasoningWarnStateDir: config.MissingReasoningWarnStateDir(),
 		WaitTimeoutHintEnabled:       cfg.DesktopWaitTimeoutHintEnabled(),
+		SendTimestampsEnabled:        cfg.DesktopSendTimestampsEnabled(),
 	}, sink)
 
 	var runner agent.Runner = executor
@@ -1081,6 +1087,10 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 				}
 				plannerTools.Add(capRuntime.NewFrontend(plannerLedger, plannerAudit))
 			}
+			plannerCompactionProv, err := resolveCompactionProvider(effectiveResolver, cfg, proxySpec, pe, modelRefFromEntry(pe))
+			if err != nil {
+				return nil, err
+			}
 			plannerCompactRatio, _ := pe.EffectiveCompactRatio(cfg.Agent.CompactRatio)
 			plannerOpts := agent.Options{
 				MaxSteps:                     0,
@@ -1088,6 +1098,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 				ModelRef:                     modelRefFromEntry(pe),
 				ContextWindow:                pe.ContextWindow,
 				CompactRatio:                 plannerCompactRatio,
+				CompactionProvider:           plannerCompactionProv,
 				ContextEditing:               cfg.Agent.ContextEditing,
 				RecentKeep:                   cfg.Agent.RecentKeep,
 				CompactionBudgets:            compactionBudgets(cfg),

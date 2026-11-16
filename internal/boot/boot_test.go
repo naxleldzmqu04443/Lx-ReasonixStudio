@@ -2834,6 +2834,9 @@ func stripLanguagePolicy(s string) string {
 	// Reverse order: they are appended in corePolicies order, so the last one
 	// added is the first suffix to come off.
 	for _, policy := range slices.Backward(corePolicies) {
+		if policy == config.WorkPracticePolicy {
+			s = strings.TrimSpace(strings.TrimSuffix(s, config.OptimizedWorkPracticePolicy))
+		}
 		s = strings.TrimSpace(strings.TrimSuffix(s, policy))
 	}
 	return s

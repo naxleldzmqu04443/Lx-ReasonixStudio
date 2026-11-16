@@ -933,6 +933,7 @@ func (c *Controller) spawnGuardedTurn(ctx context.Context, cancel context.Cancel
 			}
 		}()
 		err := body(ctx)
+		cancel()
 		c.finishGuardedTurn(explainError(err), completion)
 	}()
 }
@@ -951,6 +952,9 @@ func (c *Controller) spawnGuardedTurn(ctx context.Context, cancel context.Cancel
 // finishing directly into running.
 func (c *Controller) finishGuardedTurn(err error, completion *guardedTurnCompletion) {
 	c.memory.clearAutoRemember()
+	if err != nil {
+		c.approval.clearAll()
+	}
 	c.mu.Lock()
 	cancelRequested := c.canceling
 	c.running = false
@@ -999,11 +1003,17 @@ func (c *Controller) finishGuardedTurn(err error, completion *guardedTurnComplet
 		break
 	}
 	c.inbox.mu.Unlock()
+	outcome := turnOutcome(err)
+	if _, resumable := c.executor.InterruptedResponse(); resumable {
+		outcome = event.TurnOutcomeStreamInterrupted
+	} else if outcome == event.TurnOutcomeStreamInterrupted {
+		outcome = ""
+	}
 	done := event.Event{
 		Kind:           event.TurnDone,
 		Err:            err,
 		Cancelled:      cancelRequested,
-		Outcome:        turnOutcome(err),
+		Outcome:        outcome,
 		CheckpointTurn: c.validatedCheckpointTurn(completion),
 		Receipt:        c.executor.CompletionReceipt(),
 		ItemID:         activeInboxID,
@@ -1020,6 +1030,9 @@ func (c *Controller) finishGuardedTurn(err error, completion *guardedTurnComplet
 }
 
 func turnOutcome(err error) string {
+	if provider.IsStreamInterrupted(err) || provider.IsConnReset(err) {
+		return event.TurnOutcomeStreamInterrupted
+	}
 	var readinessErr *agent.FinalReadinessError
 	if errors.As(err, &readinessErr) {
 		return event.TurnOutcomeFinalReadiness
@@ -1067,7 +1080,9 @@ const ManagedConfigWriteApprovalTool = "config_write"
 
 // planApprovedMessage is the follow-up turn sent once the user approves a plan —
 // the in-context nudge to execute and keep the (already-seeded) task list honest.
-const planApprovedMessage = "Plan approved — plan mode is off. Implement the plan now. The ordinary writer fallback is approved for this execution turn; explicit ask/deny rules and forced fresh reviews still apply. Use this serial workflow: 1) mark the first sub-step in_progress with todo_write (this establishes the task list); 2) execute the sub-step; 3) call complete_step with evidence — the host then marks that sub-step completed and moves the next one to in_progress for you. Repeat 2–3 for each remaining sub-step. You don’t need another todo_write to mark steps completed; each complete_step advances the list. Sign off one sub-step at a time — never batch multiple completions."
+const planApprovedMessage = "Plan approved — plan mode is off. Implement the plan now. The ordinary writer fallback is approved for this execution turn; explicit ask/deny rules and forced fresh reviews still apply. Use the task list seeded from the approved plan. Execute the current sub-step and call complete_step with evidence to advance to the next one. Sign off one sub-step at a time. If the task list needs to change, return to Plan mode to revise the plan."
+
+const legacyPlanApprovedMessage = "Plan approved — plan mode is off. Implement the plan now. The ordinary writer fallback is approved for this execution turn; explicit ask/deny rules and forced fresh reviews still apply. Use this serial workflow: 1) mark the first sub-step in_progress with todo_write (this establishes the task list); 2) execute the sub-step; 3) call complete_step with evidence — the host then marks that sub-step completed and moves the next one to in_progress for you. Repeat 2–3 for each remaining sub-step. You don’t need another todo_write to mark steps completed; each complete_step advances the list. Sign off one sub-step at a time — never batch multiple completions."
 
 // runTurn runs one model turn, then applies the plan-approval gate. This is the
 // single, frontend-agnostic plan flow: in Plan the model is instructed to
@@ -4086,7 +4101,7 @@ func (c *Controller) recoverInterruptedTurn(path string) {
 	changed := found && len(msgs) > start
 	if changed {
 		if marker.PreserveUser {
-			c.stripCancelledVisibleTurnMessagesAfterWithFallbackAt(start, provider.Message{}, marker.StartedAt)
+			c.stripCancelledVisibleTurnMessagesAfterWithFallbackAt(start, provider.Message{}, marker.StartedAt, true)
 		} else {
 			c.stripTurnMessagesAfter(start)
 		}
@@ -4183,11 +4198,11 @@ func (c *Controller) stripInterruptedSyntheticTurnMessagesAfter(idx int) {
 // cancellation before the executor has appended the visible user message. The
 // orchestrator owns that input, so it supplies the exact message rather than
 // letting cancellation infer the current turn from older transcript history.
-func (c *Controller) stripCancelledVisibleTurnMessagesAfterWithFallback(idx int, fallback provider.Message) {
-	c.stripCancelledVisibleTurnMessagesAfterWithFallbackAt(idx, fallback, c.inFlightTurnStartedAt())
+func (c *Controller) stripCancelledVisibleTurnMessagesAfterWithFallback(idx int, fallback provider.Message, forceResumable bool) {
+	c.stripCancelledVisibleTurnMessagesAfterWithFallbackAt(idx, fallback, c.inFlightTurnStartedAt(), forceResumable)
 }
 
-func (c *Controller) stripCancelledVisibleTurnMessagesAfterWithFallbackAt(idx int, fallback provider.Message, startedAt time.Time) {
+func (c *Controller) stripCancelledVisibleTurnMessagesAfterWithFallbackAt(idx int, fallback provider.Message, startedAt time.Time, forceResumable bool) {
 	if c.executor == nil {
 		return
 	}
@@ -4232,11 +4247,14 @@ func (c *Controller) stripCancelledVisibleTurnMessagesAfterWithFallbackAt(idx in
 	if !keptUser && len(msgs) <= idx {
 		return
 	}
-	recovery := &provider.InterruptedTurnRecovery{Pending: true}
+	recovery := &provider.InterruptedTurnRecovery{Pending: true, Resumable: forceResumable}
 	localIndexes := make([]int, 0, 1)
 	for i := userEnd; i < len(msgs); {
 		m := msgs[i]
 		if m.LocalOnly {
+			if m.InterruptedTurn != nil {
+				recovery.Resumable = recovery.Resumable || m.InterruptedTurn.Resumable
+			}
 			m.Role = provider.RoleTool
 			m.ToolCallID = provider.LocalOnlyToolID
 			m.Name = provider.LocalOnlyToolName

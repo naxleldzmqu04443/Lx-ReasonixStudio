@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reasonix/internal/event"
+	"reasonix/internal/planmode"
 	"slices"
 	"strconv"
 	"strings"
@@ -1190,7 +1191,7 @@ func TestNoOpConclusionComesOnlyFromTheStructuredExit(t *testing.T) {
 		}
 	}
 	tool := NewConcludeNoChangesTool()
-	ctx, submission := WithPlanSubmission(context.Background())
+	ctx, submission := WithPlanSubmission(planmode.WithActive(context.Background(), true))
 	if _, err := tool.Execute(ctx, json.RawMessage(`{"reason":"already handled by the retry helper"}`)); err != nil {
 		t.Fatalf("conclude_no_changes: %v", err)
 	}
@@ -1205,7 +1206,7 @@ func TestNoOpConclusionComesOnlyFromTheStructuredExit(t *testing.T) {
 
 // A planner turn ends one way: the later exit retracts the earlier one.
 func TestPlanAndNoChangesExitsAreMutuallyExclusive(t *testing.T) {
-	ctx, submission := WithPlanSubmission(context.Background())
+	ctx, submission := WithPlanSubmission(planmode.WithActive(context.Background(), true))
 	plan := json.RawMessage(`{"objective":"fix the guard","steps":[{"title":"edit main.go"}]}`)
 	if _, err := NewSubmitPlanTool().Execute(ctx, plan); err != nil {
 		t.Fatalf("submit_plan: %v", err)

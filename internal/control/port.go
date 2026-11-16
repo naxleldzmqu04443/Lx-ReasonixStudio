@@ -61,6 +61,7 @@ type TurnControl interface {
 	RunTurn(ctx context.Context, input string) error
 	RunShell(command string)
 	Cancel()
+	ContinueResponse() error
 	Steer(text string)
 	SteerConsumed() bool
 	Running() bool
@@ -111,6 +112,10 @@ type Goals interface {
 	ResetPlannerSession()
 	PlanMode() bool
 	SetPlanMode(v bool)
+	// ClearPlanTodos empties the session's task list, so a plan the user is done
+	// with stops coming back from the model's own bookkeeping. Nothing is undone:
+	// the transcript keeps every card, and only the panel empties.
+	ClearPlanTodos()
 	// AgentPreset is the session role setting (balanced|delivery).
 	AgentPreset() string
 	// SetAgentPreset updates the role setting for subsequent turns without

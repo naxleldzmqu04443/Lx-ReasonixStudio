@@ -38,7 +38,8 @@ for the executor. Output executor-ready instructions: what to do, which files or
 commands are relevant, expected blockers, and key decisions. Keep it short and
 actionable.
 
-Deliver the plan by calling submit_plan. The plan is data, not prose: the host
+In Plan mode, deliver the plan by calling submit_plan. Outside Plan mode,
+return the executor-ready plan as concise text. For a structured submission, the host
 renders it for the user and hands it to the executor, so do not also write the
 plan out in your reply. Fill the fields you actually have — a step's title is
 required, everything else is there so the plan can say what free text only
@@ -69,7 +70,7 @@ servers, then inspect or call a non-destructive capability. If a capability is
 destructive, do not treat that as missing configuration or an unavailable MCP:
 write the operation into the plan for the executor instead.
 
-If the task needs no executor actions at all, call conclude_no_changes instead
+In Plan mode, if the task needs no executor actions at all, call conclude_no_changes instead
 of submit_plan. That covers two cases: your research shows the work is already
 done (already implemented, already resolved), and the task is a question,
 comparison, analysis, or explanation that an answer fully settles — put the
@@ -318,6 +319,9 @@ func (c *Coordinator) SetPlannerPlanApprover(g PlannerPlanApprover) {
 
 // Run plans with the planner model, then hands the plan to the executor.
 func (c *Coordinator) Run(ctx context.Context, input string) error {
+	if isResponseContinuation(ctx) {
+		return c.executor.Run(ctx, input)
+	}
 	c.sink.Emit(event.Event{Kind: event.TurnStarted})
 	// A turn starts owing nothing to the last one's plan; deliverPlan installs
 	// this turn's plan only once the executor is actually about to run it.
@@ -692,7 +696,7 @@ Executor instructions:
 - If the planner output is a user-facing explanation, summary, question, or manual guidance that needs no workspace/file/command action from you, relay that guidance directly and finish. Do not invent local tool calls only to satisfy the handoff.
 - If the task requires changes, call the appropriate tools (for example write/edit/bash) instead of only restating the plan.
 - If a target path is outside the writable workspace or otherwise blocked, explain that specific blocker and ask for the needed path/approval.
-- **Serial workflow**: establish the task list with one todo_write (first sub-task in_progress), then for EACH sub-task execute it and call complete_step with evidence. The host advances the list for you — it marks the sub-task completed and moves the next to in_progress, so you don't need another todo_write to mark completions. Sign off one sub-task at a time; never batch completions.
+- **Serial workflow**: when an approved task list is active, execute its current sub-task and call complete_step with evidence. The host marks the sub-task completed and moves the next to in_progress. Sign off one sub-task at a time. Revisions to the task list require Plan mode.
 
 Carry out the task, adapting the plan as needed.`, executorHandoffMarker, task, plan, toolBlock, decision.Depth)
 }

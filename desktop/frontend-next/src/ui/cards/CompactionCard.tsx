@@ -138,12 +138,6 @@ export function CompactionCard({ c, done }: { c: Compaction; done: boolean }) {
 				<div className="out">
 					<div className="comp">
 						<div className="comp-n">{failureReason(c)}</div>
-						{c.status === "failed" && (c.consecutiveFailures ?? 0) === 1 && (
-							<div className="comp-n">{t("任务继续。若再连续出现 2 次压缩异常，本轮任务将停止。")}</div>
-						)}
-						{c.status === "failed" && (c.consecutiveFailures ?? 0) === 2 && (
-							<div className="comp-n">{t("任务继续。若下一次压缩仍未生效，本轮任务将停止。")}</div>
-						)}
 						{c.status === "stopped" && (
 							<div className="comp-n">{t("本轮任务已停止，原始会话和文件均已保留。发送新消息即可重新开始。")}</div>
 						)}

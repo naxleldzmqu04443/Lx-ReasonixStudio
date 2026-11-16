@@ -82,10 +82,20 @@ export class SseHub implements HubPort {
   // language. Flattening the body into the message threw that away: what
   // reached the screen was the raw JSON, or a filesystem error naming a path.
   private static async fail(path: string, res: Response): Promise<never> {
-    const body = (await res.json().catch(() => null)) as
-      | { code?: string; error?: string; params?: Record<string, string | number> }
-      | null;
-    throw new HttpError(res.status, body?.error || `${path}: ${res.status}`, body ?? undefined, !!body?.error);
+    const text = await res.text().catch(() => "");
+    type FailureBody = { code?: string; error?: string; params?: Record<string, string | number> };
+    let body: FailureBody | null = null;
+    if (text) {
+      try {
+        body = JSON.parse(text) as FailureBody;
+      } catch {
+        // Some kernel paths still return plain text. Keep it: replacing the
+        // actual load failure with a generic HTTP status made diagnosis
+        // impossible and made every open failure look like a 409 conflict.
+      }
+    }
+    const message = body?.error || text.trim() || `${path}: ${res.status}`;
+    throw new HttpError(res.status, message, body ?? undefined, !!message);
   }
 
   private async get<T>(path: string): Promise<T> {

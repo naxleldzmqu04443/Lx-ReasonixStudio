@@ -18,8 +18,9 @@ import (
 // these between turns through the Set* seams, and fork wraps prov mid-run. A
 // nil field is a capability the host did not wire, which each reader handles.
 type agentServices struct {
-	prov  provider.Provider
-	tools *tool.Registry
+	prov       provider.Provider
+	compaction provider.Provider
+	tools      *tool.Registry
 	// triage answers the small classifications the static tables come up short
 	// on, off the turn's own model so a cheap one can serve them. nil falls back
 	// to prov, which is correct but pays the main model for a two-word answer.
@@ -96,6 +97,7 @@ func newAgentServices(
 ) agentServices {
 	return agentServices{
 		prov:             prov,
+		compaction:       opts.CompactionProvider,
 		triage:           opts.TriageProvider,
 		triageRef:        opts.TriageModelRef,
 		triagePricing:    opts.TriagePricing,

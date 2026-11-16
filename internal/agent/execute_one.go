@@ -401,14 +401,14 @@ func (a *Agent) applyDeliveryPolicyGates(ctx context.Context, turn *turnRuntime,
 	persistentWorkflowCall := plan.evidenceName == "remember"
 	if a.deliveryProfile && !persistentWorkflowCall && evidence.ToolCallRequiresDeliveryCriteria(plan.evidenceName, plan.evidenceArgs, plan.readOnly) && !turn.deliveryCriteriaEstablished {
 		return toolOutcome{
-			output:  "blocked: delivery-first mode requires acceptance criteria before state-changing work. Call todo_write with a concrete, verifiable task list, then retry this tool call.",
+			output:  "blocked: delivery-first mode requires acceptance criteria before state-changing work. Enter Plan mode, establish a concrete and verifiable task list, then approve the plan before retrying.",
 			blocked: true,
 			errMsg:  "blocked: delivery acceptance criteria required",
 		}, true
 	}
 	if a.deliveryProfile && !persistentWorkflowCall && plan.mutates && !a.hasActiveCanonicalTodo() {
 		return toolOutcome{
-			output:  "blocked: delivery-first mode requires every state change to belong to the current in_progress todo. Preserve the completed todo prefix, append a concrete new item if more work was discovered, mark that item in_progress with todo_write, then retry this mutation.",
+			output:  "blocked: delivery-first mode requires every state change to belong to the current in_progress todo. If more work was discovered, return to Plan mode to revise the task list before retrying.",
 			blocked: true,
 			errMsg:  "blocked: active delivery todo required",
 		}, true

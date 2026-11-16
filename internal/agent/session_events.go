@@ -26,7 +26,7 @@ const (
 	// allocate an arbitrarily large record. Session logs normally compact far
 	// below this threshold; the generous ceiling still accommodates histories
 	// with embedded images while keeping corrupt logs from exhausting the host.
-	sessionEventReplayMaxBytes = int64(128 << 20)
+	sessionEventReplayMaxBytes = int64(256 << 20)
 	// A byte limit alone is insufficient: a compact JSON array can expand into
 	// a much larger graph of messages and event records after decoding.
 	sessionEventReplayMaxRecords         = 100_000

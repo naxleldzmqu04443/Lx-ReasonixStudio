@@ -267,6 +267,7 @@ export interface AgentPort {
   // goes through the inbox, which delivers it at the next tool boundary.
   steer(text: string): Promise<void>;
   cancel(): Promise<void>;
+  continueResponse(): Promise<void>;
   approve(id: string, verdict: ApprovalVerdict): Promise<void>;
   answer(id: string, answers: { questionId: string; selected: string[] }[]): Promise<void>;
   // Installed theme packs and which one is active. The list carries every
@@ -296,6 +297,8 @@ export interface AgentPort {
   submitExtensionForm(pluginId: string, surfaceId: string, values: Record<string, unknown>): Promise<void>;
 
   setPlanMode(on: boolean): Promise<void>;
+  // The panel's X: drop the session's task list rather than the work behind it.
+  clearPlan(): Promise<void>;
   setApprovalMode(mode: ApprovalMode): Promise<void>;
   setPreset(preset: Preset): Promise<void>;
   setModel(ref: string): Promise<void>;
