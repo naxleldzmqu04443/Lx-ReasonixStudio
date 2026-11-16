@@ -34,6 +34,8 @@ interface Props {
   waiting: Waiting;
   // Desktop wait-hint switch: with it on, wait cards show their live timing.
   waitHintEnabled?: boolean;
+  // Desktop timestamp switch: with it on, user cards show the send-time clock.
+  timestampsEnabled?: boolean;
   scroll: RefObject<HTMLDivElement | null>;
   hidden: boolean;
   onPinned: (v: boolean) => void;
@@ -180,7 +182,7 @@ function estimateBlockHeight(items: Item[]): number {
   return h;
 }
 
-export function Transcript({ items, running, revision, waiting, scroll, hidden, onPinned, jump, onApprove, onAnswer, onSuggest, onForget, onExtInvoke, onExtSubmit, takeovers = {}, checkpoints, onPrepareRewind, onCommitRewind, onUndoRewind, onPrepareFileRevert, onCommitFileRevert, needsProject, onOpenProject, onKeepHere, findPulse, findActive, waitHintEnabled }: Props) {
+export function Transcript({ items, running, revision, waiting, scroll, hidden, onPinned, jump, onApprove, onAnswer, onSuggest, onForget, onExtInvoke, onExtSubmit, takeovers = {}, checkpoints, onPrepareRewind, onCommitRewind, onUndoRewind, onPrepareFileRevert, onCommitFileRevert, needsProject, onOpenProject, onKeepHere, findPulse, findActive, waitHintEnabled, timestampsEnabled }: Props) {
   // A block the selection touches must not leave the DOM. Unmounting the node a
   // selection is anchored to makes the browser remap that selection onto
   // whatever is still mounted — which reads as "I selected up there and the
@@ -701,7 +703,7 @@ export function Transcript({ items, running, revision, waiting, scroll, hidden, 
 
   // Only a message still being written can grow; anything else is final the
   // moment it lands, so the split is exactly one card wide.
-  const rowProps = { onApprove, onAnswer, onForget, onExtInvoke, takeovers, onExtSubmit, onPrepareRewind, onCommitRewind, onUndoRewind, onPrepareFileRevert, onCommitFileRevert, waitHintEnabled };
+  const rowProps = { onApprove, onAnswer, onForget, onExtInvoke, takeovers, onExtSubmit, onPrepareRewind, onCommitRewind, onUndoRewind, onPrepareFileRevert, onCommitFileRevert, waitHintEnabled, timestampsEnabled };
 
   // 会话内查找：命中按行聚合成一颗颗青点（一行多处时记数），位置信息与主
   // 刻度同一套 block/within/of —— 跳转直接复用 jumpTo：先落块、再 settle
@@ -1051,6 +1053,7 @@ interface RowHandlers {
   onPrepareFileRevert: Props["onPrepareFileRevert"];
   onCommitFileRevert: Props["onCommitFileRevert"];
   waitHintEnabled?: boolean;
+  timestampsEnabled?: boolean;
   // 会话内查找命中落在这条 item 上（工具卡据此自动展开输出）。
   searchHit?: boolean;
 }
@@ -1073,11 +1076,12 @@ const Row = memo(function Row({
   onPrepareFileRevert,
   onCommitFileRevert,
   waitHintEnabled,
+  timestampsEnabled,
   searchHit,
 }: RowHandlers & { it: Item; cp?: Checkpoint }) {
   switch (it.t) {
     case "user":
-      return <UserCard item={it} cp={cp} onPrepareRewind={onPrepareRewind} onCommitRewind={onCommitRewind} onUndoRewind={onUndoRewind} />;
+      return <UserCard item={it} cp={cp} timestampsEnabled={timestampsEnabled} onPrepareRewind={onPrepareRewind} onCommitRewind={onCommitRewind} onUndoRewind={onUndoRewind} />;
     case "say":
       // Reasoning arrives long before the first answer token on a thinking
       // model. Gating the card on text meant all of it stayed invisible and

@@ -26,6 +26,7 @@ type DesktopConfig struct {
 	ShowImageEnabled        *bool             `toml:"show_image_enabled"`         // nil/true exposes the display-only show_image tool
 	BuiltinTimerEnabled     *bool             `toml:"builtin_timer_enabled"`      // nil/true exposes durable AI-created conversation reminders
 	WaitTimeoutHintEnabled  *bool             `toml:"wait_timeout_hint_enabled"`  // nil/true appends the background-job wait hint to the system prompt
+	SendTimestampsEnabled   *bool             `toml:"send_timestamps_enabled"`    // nil/true prefixes each user turn with its [yyyy-MM-dd HH:mm] send time; false keeps turns byte-identical
 	PreserveViewImages      bool              `toml:"preserve_view_images"`       // deprecated compatibility field; view_image now always archives its input
 	StatusBarStyle          string            `toml:"status_bar_style"`           // icon|text; desktop status bar metric labels
 	StatusBarItems          []string          `toml:"status_bar_items"`           // ordered visible desktop status bar items
@@ -79,6 +80,14 @@ func (c *Config) SetDesktopWaitTimeoutHintEnabled(enabled bool) error {
 func (c *Config) SetDesktopBuiltinTimerEnabled(enabled bool) error {
 	c.Desktop.BuiltinTimerEnabled = new(bool)
 	*c.Desktop.BuiltinTimerEnabled = enabled
+	return nil
+}
+
+// SetDesktopSendTimestampsEnabled controls the [yyyy-MM-dd HH:mm] send-time
+// prefix on user turns (desktop timestamp switch).
+func (c *Config) SetDesktopSendTimestampsEnabled(enabled bool) error {
+	c.Desktop.SendTimestampsEnabled = new(bool)
+	*c.Desktop.SendTimestampsEnabled = enabled
 	return nil
 }
 

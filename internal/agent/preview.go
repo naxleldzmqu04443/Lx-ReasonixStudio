@@ -201,6 +201,7 @@ func UserPreviewText(content string) string {
 	s := StripTransientUserBlocks(content)
 	s = HandoffTask(s)
 	s = StripTransientUserBlocks(s)
+	s = StripTimestampPrefix(s)
 	return strings.TrimSpace(s)
 }
 
@@ -208,6 +209,19 @@ func UserPreviewText(content string) string {
 // pasted-text turn. It is UI chrome rather than user intent, so title and
 // preview derivation may remove it without touching inline label mentions.
 var pasteDisplayLabelPattern = regexp.MustCompile(`^\[(?:已粘贴文本|已貼上文字|Pasted text) #[0-9]+ · [0-9]+ (?:行|lines)\][ \t]*(?:\r?\n)?`)
+
+// timestampPrefixPattern matches the optional send-time prefix the desktop
+// timestamp switch prepends to user turns. It is UI chrome rather than user
+// intent, so preview and title derivation may remove it without touching
+// inline [date] mentions later in the message.
+var timestampPrefixPattern = regexp.MustCompile(`^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\][ \t]*`)
+
+// StripTimestampPrefix removes one leading desktop send-time prefix while
+// preserving the remainder byte-for-byte.
+func StripTimestampPrefix(content string) string {
+	return timestampPrefixPattern.ReplaceAllString(content, "")
+}
+
 var imageIdentityMarkerPattern = regexp.MustCompile(`[ \t]*\[(?:user_image|referenced_image)\b[^\]]*\]`)
 
 // StripPasteDisplayLabel removes one leading desktop pasted-text label while

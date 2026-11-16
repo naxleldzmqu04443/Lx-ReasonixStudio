@@ -75,6 +75,9 @@ func renderDesktopSection(b *strings.Builder, c *Config) {
 	if c.Desktop.WaitTimeoutHintEnabled != nil {
 		fmt.Fprintf(b, "wait_timeout_hint_enabled = %t   # desktop: system-prompt hint to bound wait calls with timeout_seconds\n", c.DesktopWaitTimeoutHintEnabled())
 	}
+	if c.Desktop.SendTimestampsEnabled != nil {
+		fmt.Fprintf(b, "send_timestamps_enabled = %t   # desktop: prefix each user turn with its [yyyy-MM-dd HH:mm] send time\n", c.DesktopSendTimestampsEnabled())
+	}
 	if width := c.DesktopConversationWidth(); width == "full" {
 		fmt.Fprintf(b, "conversation_width = %q   # desktop: standard|full transcript width; empty = standard\n", width)
 	}

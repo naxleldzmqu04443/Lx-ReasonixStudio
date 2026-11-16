@@ -56,6 +56,8 @@ interface Props {
   imageInputEnabled: boolean;
   // Desktop wait-hint switch: with it on, wait cards time themselves live.
   waitHintEnabled?: boolean;
+  // Desktop timestamp switch: with it on, user cards show the send-time clock.
+  timestampsEnabled?: boolean;
   // Off-screen panes stay mounted — their stream, transcript and scroll
   // position are exactly what a tab switch must not throw away.
   visible: boolean;
@@ -74,7 +76,7 @@ interface Props {
   onKeepHere: () => void;
 }
 
-function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, onReport, onDraft, onSent, imageInputEnabled, waitHintEnabled, onSessionChanged, pulse, findPulse, onSettings, needsProject, onOpenProject, onKeepHere }: Props) {
+function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, onReport, onDraft, onSent, imageInputEnabled, waitHintEnabled, timestampsEnabled, onSessionChanged, pulse, findPulse, onSettings, needsProject, onOpenProject, onKeepHere }: Props) {
   const [s, dispatch] = useReducer(reduce, initialState);
   const [traj, trajDispatch] = useReducer(reduceTraj, initialTraj);
   const [status, setStatus] = useState<SessionStatus | null>(null);
@@ -400,7 +402,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
     async (text: string) => {
       const steering = s.running;
       const id = localId();
-      dispatch({ kind: "__user", text, pending: steering, id } as never);
+      dispatch({ kind: "__user", text, pending: steering, id, at: Date.now() } as never);
       trajDispatch({ kind: "__user", text });
       try {
         if (steering) await port.steer(text);
@@ -521,6 +523,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
         onExtInvoke={onExtInvoke}
         onExtSubmit={onExtSubmit}
         waitHintEnabled={waitHintEnabled}
+        timestampsEnabled={timestampsEnabled}
         findPulse={findPulse}
         findActive={active}
         checkpoints={paired}
@@ -584,6 +587,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
           port={port}
           status={status}
           running={s.running && !blocked}
+          canContinueResponse={!s.running && !blocked && s.canContinueResponse}
           resized={composerResized}
           imageInputEnabled={imageInputEnabled}
           onDraft={reportDraft}
