@@ -42,17 +42,23 @@ jobs:
           #   goarch: amd64
           #   bin: linux-x64
           #   script: dist:linux
-          # Private repositories cannot schedule the arm64 macOS runners: GitHub
-          # maps macos-14 to macos-14-arm64-us-xl, a larger runner the free plan
-          # does not include. macos-13 (Intel) is the standard image, so the
-          # chain is validated there first; arm64 can be produced from it later
-          # with `electron-builder --arm64` once packaging is proven.
-          - label: mac-x64
-            runner: macos-13
+          # The repository is public while the Apple build is validated, which is
+          # what makes the arm64 macOS runner schedulable (a private repository
+          # gets macos-14 mapped to a larger runner the free plan excludes). The
+          # Intel leg stays commented out so the x64 package can be re-enabled by
+          # removing the leading '#'.
+          - label: mac-arm64
+            runner: macos-14
             goos: darwin
-            goarch: amd64
-            bin: mac-x64
+            goarch: arm64
+            bin: mac-arm64
             script: dist:mac
+          # - label: mac-x64
+          #   runner: macos-13
+          #   goos: darwin
+          #   goarch: amd64
+          #   bin: mac-x64
+          #   script: dist:mac
           # - label: mac-x64
           #   runner: macos-13
           #   goos: darwin
