@@ -8,6 +8,9 @@ on:
   workflow_dispatch:
   push:
     tags: ['studio-v*']
+    # Temporary: a plain branch push runs the build without creating a tag, so
+    # the macOS compile can be validated before the release path is exercised.
+    branches: ['studio-v2.4.0']
 
 permissions:
   contents: write
@@ -24,30 +27,33 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: windows-x64
-            runner: windows-latest
-            goos: windows
-            goarch: amd64
-            bin: win-x64
-            script: dist:win
-          - label: linux-x64
-            runner: ubuntu-22.04
-            goos: linux
-            goarch: amd64
-            bin: linux-x64
-            script: dist:linux
+          # Temporarily limited to macOS while the Apple build is validated. The
+          # other legs are commented out rather than deleted, so restoring them
+          # is only a matter of removing the leading '#'.
+          # - label: windows-x64
+          #   runner: windows-latest
+          #   goos: windows
+          #   goarch: amd64
+          #   bin: win-x64
+          #   script: dist:win
+          # - label: linux-x64
+          #   runner: ubuntu-22.04
+          #   goos: linux
+          #   goarch: amd64
+          #   bin: linux-x64
+          #   script: dist:linux
           - label: mac-arm64
             runner: macos-14
             goos: darwin
             goarch: arm64
             bin: mac-arm64
             script: dist:mac
-          - label: mac-x64
-            runner: macos-13
-            goos: darwin
-            goarch: amd64
-            bin: mac-x64
-            script: dist:mac
+          # - label: mac-x64
+          #   runner: macos-13
+          #   goos: darwin
+          #   goarch: amd64
+          #   bin: mac-x64
+          #   script: dist:mac
     steps:
       - uses: actions/checkout@v4
 
