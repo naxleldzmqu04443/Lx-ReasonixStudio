@@ -64,7 +64,7 @@ export function UserCard({
         <div className="hl">
           <span className="nm">{t("我")}</span>
           {timestampsEnabled && item.at != null && <span className="ts">{messageClock(item.at)}</span>}
-          {item.pending && <span className="pend">{t("排队中 · 下一个工具边界送达")}</span>}
+          {item.pending && <span className="pend">{t("插话排队中 · 当前响应结束后优先送达")}</span>}
           {/* The entry point lives on the turn it returns to, so there is no
               list to read and no turn number to match up by eye. */}
           {cp && onPrepareRewind && onCommitRewind && onUndoRewind && (

@@ -1,4 +1,4 @@
-import type { AccountState, AgentPort, Appearance, Completion, DeviceGrant, ProviderProbe, UpdateProgress, VersionHub, ApprovalMode, ApprovalVerdict, Checkpoint, RewindPlan, RewindResult, RewindScope, HistoryMessage, ModelEntry, Preset, ProviderSetup, RoleAssignments, SessionEntry, SessionStatus, HookDryRun, HookEntry, MemoryCatalog, MemoryEdit, UsageReport, McpDraft, PluginExport, WorkspaceInfo } from "./port";
+import type { AccountState, AgentPort, Appearance, BrowserInput, BrowserScreenshot, BrowserTab, Completion, DeviceGrant, ProviderProbe, UpdateProgress, VersionHub, ApprovalMode, ApprovalVerdict, Checkpoint, RewindPlan, RewindResult, RewindScope, HistoryMessage, ModelEntry, Preset, ProviderSetup, RoleAssignments, SessionEntry, SessionStatus, HookDryRun, HookEntry, MemoryCatalog, MemoryEdit, UsageReport, McpDraft, PluginExport, WorkspaceInfo } from "./port";
 import { HttpError, type Attachment, type DroppedRef, type WorkspaceChanges } from "./port";
 import { SseTheme } from "./sse_theme";
 import type { WailsBind } from "./wails";
@@ -50,6 +50,34 @@ export class SsePort extends SseTheme implements AgentPort {
 
   saveProviderKey(apiKey: string) {
     return this.post("/provider-setup", { apiKey });
+  }
+
+  async browserTabs(): Promise<BrowserTab[]> {
+    return (await this.get<{ tabs?: BrowserTab[] }>("/browser/tabs")).tabs ?? [];
+  }
+
+  async browserOpen(url: string, tab: string, newTab: boolean): Promise<BrowserTab> {
+    return (await this.post0<{ tab: BrowserTab }>("/browser/open", { url, tab, newTab })).tab;
+  }
+
+  async browserActivate(tab: string): Promise<BrowserTab> {
+    return (await this.post0<{ tab: BrowserTab }>("/browser/activate", { tab })).tab;
+  }
+
+  async browserClose(tab: string): Promise<BrowserTab[]> {
+    return (await this.post0<{ tabs?: BrowserTab[] }>("/browser/close", { tab })).tabs ?? [];
+  }
+
+  browserScreenshot(tab: string): Promise<BrowserScreenshot> {
+    return this.get<BrowserScreenshot>("/browser/screenshot?tab=" + encodeURIComponent(tab));
+  }
+
+  async browserInput(input: BrowserInput): Promise<void> {
+    await this.post0("/browser/input", input);
+  }
+
+  browserPopout(tab: string, devtools: boolean) {
+    return this.post0<{ ok: boolean; url: string }>("/browser/popout", { tab, devtools });
   }
 
   async models() {

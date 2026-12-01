@@ -51,6 +51,13 @@ type ContextualReasoner interface {
 	Unavailable(context.Context) string
 }
 
+// AdvisoryContextualTool marks an unavailable workflow-only call as a model
+// reminder rather than a host block. The tool still does not execute.
+type AdvisoryContextualTool interface {
+	ContextualReasoner
+	AdvisoryUnavailable(context.Context) bool
+}
+
 // Previewer is an optional capability a writer Tool may implement: given the
 // same raw JSON args Execute would receive, compute the file change the call
 // *would* make — without touching disk. ctx must be Execute's, so the preview

@@ -100,9 +100,10 @@ const OutputTailMaxBytes = 16 << 10
 // DetailedResult is the structured outcome of a DetailedExecutor call.
 // Output remains the model-visible text; Execution is host/UI metadata only.
 type DetailedResult struct {
-	Output    string
-	Images    []string
-	Execution *ShellExecution
+	Output       string
+	Images       []string
+	ArtifactPath string
+	Execution    *ShellExecution
 }
 
 // DetailedExecutor is an optional Tool capability that returns structured

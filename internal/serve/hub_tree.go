@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
@@ -61,10 +63,260 @@ type treeSession struct {
 func (h *Hub) registerTreeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /tree", h.tree)
 	mux.HandleFunc("GET /tree/sessions/detail", h.sessionDetail)
+	mux.HandleFunc("GET /tree/sessions/search", h.searchSessions)
+	mux.HandleFunc("GET /tree/sessions/search/stream", h.searchSessionsStream)
 	mux.HandleFunc("POST /tree/workspaces", h.addWorkspace)
 	mux.HandleFunc("POST /tree/workspaces/remove", h.removeWorkspace)
 	mux.HandleFunc("POST /tree/sessions/remove", h.removeSession)
 	mux.HandleFunc("POST /tree/sessions/rename", h.renameSession)
+}
+
+// searchSessions searches every indexed conversation, not only the newest
+// rows shipped by GET /tree. The response intentionally has the same workspace
+// shape as the normal tree so filtering never flattens away project context.
+func (h *Hub) searchSessions(w http.ResponseWriter, r *http.Request) {
+	query, caseSensitive, searchContent, ok := sessionSearchRequest(w, r)
+	if !ok {
+		return
+	}
+	out, _ := h.searchSessionTree(r.Context(), query, caseSensitive, searchContent, nil)
+	writeJSON(w, out)
+}
+
+type sessionSearchProgress struct {
+	Phase   string `json:"phase"`
+	Scanned int    `json:"scanned"`
+	Total   int    `json:"total"`
+	Matches int    `json:"matches"`
+}
+
+type sessionSearchUpdate struct {
+	sessionSearchProgress
+	Results []treeWorkspace `json:"results,omitempty"`
+}
+
+func (h *Hub) searchSessionsStream(w http.ResponseWriter, r *http.Request) {
+	query, caseSensitive, searchContent, ok := sessionSearchRequest(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	enc := json.NewEncoder(w)
+	flush, _ := w.(http.Flusher)
+	send := func(update sessionSearchUpdate) {
+		if err := enc.Encode(update); err == nil && flush != nil {
+			flush.Flush()
+		}
+	}
+	send(sessionSearchUpdate{sessionSearchProgress: sessionSearchProgress{Phase: "indexing"}})
+	out, progress := h.searchSessionTree(r.Context(), query, caseSensitive, searchContent, func(progress sessionSearchProgress) {
+		send(sessionSearchUpdate{sessionSearchProgress: progress})
+	})
+	if r.Context().Err() != nil {
+		return
+	}
+	progress.Phase = "done"
+	send(sessionSearchUpdate{sessionSearchProgress: progress, Results: out})
+}
+
+func sessionSearchRequest(w http.ResponseWriter, r *http.Request) (string, bool, bool, bool) {
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	if query == "" {
+		return "", false, false, true
+	}
+	if utf8.RuneCountInString(query) > 256 {
+		refuse(w, http.StatusBadRequest, "session.search_query_too_long", "the search query is longer than 256 characters", nil)
+		return "", false, false, false
+	}
+	return query, r.URL.Query().Get("case_sensitive") == "true", r.URL.Query().Get("content") == "true", true
+}
+
+type sessionSearchCandidate struct {
+	workspace int
+	session   treeSession
+	matched   bool
+}
+
+func (h *Hub) searchSessionTree(ctx context.Context, query string, caseSensitive, searchContent bool, report func(sessionSearchProgress)) ([]treeWorkspace, sessionSearchProgress) {
+	if query == "" {
+		return []treeWorkspace{}, sessionSearchProgress{Phase: "done"}
+	}
+	open := h.openSessions()
+	roots := h.roots()
+	groups := make([]treeWorkspace, 0, len(roots))
+	candidates := make([]sessionSearchCandidate, 0)
+	for _, ref := range roots {
+		if ctx.Err() != nil {
+			return nil, sessionSearchProgress{}
+		}
+		sessions := h.workspaceSessionsLimit(ref.dir, open, 0)
+		node := treeWorkspace{
+			Root: ref.dir, Name: filepath.Base(ref.dir), Open: h.rootPanes(ref.dir) > 0,
+			Isolated: worktree.IsManagedPath(ref.dir, config.DeliveryWorktreeDir()), Remembered: ref.remembered,
+			Sessions: []treeSession{},
+		}
+		if st, err := os.Stat(ref.dir); err != nil || !st.IsDir() {
+			node.Missing = true
+		}
+		group := len(groups)
+		groups = append(groups, node)
+		for _, session := range sessions {
+			candidates = append(candidates, sessionSearchCandidate{workspace: group, session: session})
+		}
+	}
+
+	matcher := newSessionTextMatcher(query, caseSensitive)
+	progress := sessionSearchProgress{Phase: "searching", Total: len(candidates)}
+	pending := make([]int, 0, len(candidates))
+	for i := range candidates {
+		title := candidates[i].session.Title
+		if title == "" {
+			title = candidates[i].session.Name
+		}
+		if matcher.contains(title) {
+			candidates[i].matched = true
+			progress.Matches++
+			progress.Scanned++
+		} else if searchContent {
+			pending = append(pending, i)
+		} else {
+			progress.Scanned++
+		}
+	}
+	if report != nil {
+		report(progress)
+	}
+	if len(pending) > 0 {
+		progress = scanSessionContent(ctx, candidates, pending, matcher, progress, report)
+	}
+	if ctx.Err() != nil {
+		return nil, progress
+	}
+	for _, candidate := range candidates {
+		if candidate.matched {
+			groups[candidate.workspace].Sessions = append(groups[candidate.workspace].Sessions, candidate.session)
+		}
+	}
+	out := make([]treeWorkspace, 0, len(groups))
+	for i := range groups {
+		if len(groups[i].Sessions) > 0 {
+			out = append(out, groups[i])
+		}
+	}
+	return out, progress
+}
+
+func containsSessionText(text, query string, caseSensitive bool) bool {
+	return newSessionTextMatcher(query, caseSensitive).contains(text)
+}
+
+type sessionTextMatcher struct {
+	query         string
+	segments      []string
+	caseSensitive bool
+}
+
+func newSessionTextMatcher(query string, caseSensitive bool) sessionTextMatcher {
+	if !caseSensitive {
+		query = strings.ToLower(query)
+	}
+	matcher := sessionTextMatcher{query: query, caseSensitive: caseSensitive}
+	if strings.Contains(query, "*") {
+		matcher.segments = strings.Split(query, "*")
+	}
+	return matcher
+}
+
+func (m sessionTextMatcher) contains(text string) bool {
+	if !m.caseSensitive {
+		text = strings.ToLower(text)
+	}
+	if m.segments != nil {
+		for _, segment := range m.segments {
+			if segment == "" {
+				continue
+			}
+			at := strings.Index(text, segment)
+			if at < 0 {
+				return false
+			}
+			text = text[at+len(segment):]
+		}
+		return true
+	}
+	return strings.Contains(text, m.query)
+}
+
+func sessionFileContains(ctx context.Context, path string, matcher sessionTextMatcher) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	session, err := agent.LoadSession(path)
+	if err != nil {
+		return false
+	}
+	for _, message := range session.Snapshot() {
+		if ctx.Err() != nil {
+			return false
+		}
+		if message.Role == "system" {
+			continue
+		}
+		for _, text := range []string{message.Content, message.RawContent, message.Original} {
+			if matcher.contains(text) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func scanSessionContent(ctx context.Context, candidates []sessionSearchCandidate, pending []int, matcher sessionTextMatcher, progress sessionSearchProgress, report func(sessionSearchProgress)) sessionSearchProgress {
+	type result struct {
+		index int
+		found bool
+	}
+	workers := min(8, len(pending))
+	jobs := make(chan int)
+	results := make(chan result, len(pending))
+	for range workers {
+		go func() {
+			for index := range jobs {
+				found := sessionFileContains(ctx, candidates[index].session.Path, matcher)
+				results <- result{index: index, found: found}
+			}
+		}()
+	}
+	go func() {
+		defer close(jobs)
+		for _, index := range pending {
+			select {
+			case jobs <- index:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	step := max(1, progress.Total/25)
+	lastReport := progress.Scanned
+	for range pending {
+		select {
+		case <-ctx.Done():
+			return progress
+		case result := <-results:
+			progress.Scanned++
+			if result.found {
+				candidates[result.index].matched = true
+				progress.Matches++
+			}
+			if report != nil && (progress.Scanned == progress.Total || progress.Scanned-lastReport >= step) {
+				report(progress)
+				lastReport = progress.Scanned
+			}
+		}
+	}
+	return progress
 }
 
 // sessionDetail reads the first user-authored message only when its tooltip is
@@ -125,6 +377,12 @@ func (h *Hub) tree(w http.ResponseWriter, _ *http.Request) {
 // hide: subagent traces and redundant recovery copies. A copy that a pane has
 // open stays, because something is driving it.
 func (h *Hub) workspaceSessions(root string, open map[string]string) []treeSession {
+	return h.workspaceSessionsLimit(root, open, treeSessionsPerWorkspace)
+}
+
+// limit <= 0 means all sessions. Search uses that form so an old conversation
+// remains discoverable even though the normal sidebar only ships recent rows.
+func (h *Hub) workspaceSessionsLimit(root string, open map[string]string, limit int) []treeSession {
 	dir := SessionDirFor(root)
 	listed, err := agent.ListSessions(dir)
 	if err != nil {
@@ -140,7 +398,7 @@ func (h *Hub) workspaceSessions(root string, open map[string]string) []treeSessi
 	// newest-first, so the first copy to arrive is the one still being written.
 	lead := map[string]int{}
 	for _, si := range listed {
-		if len(out) >= treeSessionsPerWorkspace {
+		if limit > 0 && len(out) >= limit {
 			break
 		}
 		base := filepath.Base(si.Path)
@@ -276,10 +534,12 @@ func (h *Hub) removeSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir := filepath.Dir(path)
-	if !h.ownsSessionDir(dir) {
+	root, owned := h.sessionRoot(dir)
+	if !owned {
 		refuse(w, http.StatusForbidden, "session.outside_workspace", "path outside a known workspace", nil)
 		return
 	}
+	artifacts := browserArtifactsForSession(path)
 	// A pane's current path is narrower than "anyone writing this file": a
 	// recovery branch or a mid-rotation session is held without being one.
 	// Taking the guard beats probing it, which leaves a window for a writer.
@@ -303,6 +563,7 @@ func (h *Hub) removeSession(w http.ResponseWriter, r *http.Request) {
 		// bookkeeping, not a failed delete.
 		slog.Warn("serve: session removed, lock files survived", "path", path, "err", err)
 	}
+	removeBrowserArtifacts(root, artifacts)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -337,12 +598,56 @@ func (h *Hub) renameSession(w http.ResponseWriter, r *http.Request) {
 // ownsSessionDir reports whether dir is the session directory of a workspace
 // this hub lists, which is the boundary a delete may not reach past.
 func (h *Hub) ownsSessionDir(dir string) bool {
+	_, ok := h.sessionRoot(dir)
+	return ok
+}
+
+func (h *Hub) sessionRoot(dir string) (string, bool) {
 	for _, ref := range h.roots() {
 		if known, err := filepath.Abs(SessionDirFor(ref.dir)); err == nil && known == dir {
-			return true
+			return ref.dir, true
 		}
 	}
-	return false
+	return "", false
+}
+
+func browserArtifactsForSession(path string) []string {
+	session, err := agent.LoadSession(path)
+	if err != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, message := range session.Snapshot() {
+		artifact := filepath.Clean(strings.TrimSpace(message.ImageArtifactPath))
+		if artifact == "." || seen[artifact] || !strings.HasPrefix(filepath.Base(artifact), "browser-screenshot-") {
+			continue
+		}
+		seen[artifact] = true
+		out = append(out, artifact)
+	}
+	return out
+}
+
+func removeBrowserArtifacts(root string, artifacts []string) {
+	attachments := filepath.Join(root, ".reasonix", "attachments")
+	for _, artifact := range artifacts {
+		path := artifact
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(root, path)
+		}
+		rel, err := filepath.Rel(attachments, path)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			slog.Warn("serve: browser screenshot survived session removal", "path", path, "err", err)
+		}
+	}
 }
 
 // rootRef is one sidebar folder and whether the user ever chose it.

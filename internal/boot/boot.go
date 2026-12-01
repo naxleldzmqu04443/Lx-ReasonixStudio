@@ -25,6 +25,7 @@ import (
 	"reasonix/internal/ablation"
 	"reasonix/internal/agent"
 	"reasonix/internal/billing"
+	"reasonix/internal/browser"
 	"reasonix/internal/capability"
 	"reasonix/internal/command"
 	"reasonix/internal/config"
@@ -108,6 +109,16 @@ type Options struct {
 	// frontends must provide a private diagnostic writer (or io.Discard) so
 	// background output cannot corrupt the TUI's terminal raw mode.
 	Stderr io.Writer
+	// BrowserPool lets a desktop host provide visible browser targets while the
+	// same browser.Session remains wired into the model's browser tools. Nil
+	// preserves the bundled headless Chromium path used by other frontends.
+	BrowserPool *browser.Pool
+	// BrowserScope isolates one desktop conversation's hosted browser targets
+	// and storage from every other conversation in the same app process.
+	BrowserScope string
+	// BrowserSession carries the open tabs into a compatible replacement
+	// runtime. Build retains its own lease and releases it on failure or close.
+	BrowserSession *browser.Session
 	// WorkspaceRoot is the project root directory for config, skills, memory,
 	// commands, hooks, and tool confinement. When empty, the current working
 	// directory is used (CLI default). Desktop tabs pass their project root here
@@ -488,7 +499,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	if multiThresholdMigrated || multiThresholdMigErr != nil {
 		level := event.LevelInfo
 		text := "上下文维护已简化为单一自动压缩阈值。"
-		detail := "Context maintenance now uses a single automatic compact_ratio (default 0.85). soft_compact_ratio, tool_result_snip_ratio, compact_force_ratio, cold_resume_prune, and context_editing were removed from config."
+		detail := "Context maintenance now uses a single automatic compact_ratio (default 0.28). soft_compact_ratio, tool_result_snip_ratio, compact_force_ratio, cold_resume_prune, and context_editing were removed from config."
 		if multiThresholdMigErr != nil {
 			level = event.LevelWarn
 			text = "Deprecated multi-threshold compaction keys were ignored."
@@ -602,6 +613,13 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		reg.RemovePrefix("show_image")
 	}
 	applyBuiltinTimerSetting(reg, cfg.DesktopBuiltinTimerEnabled())
+	browserSession := bindBuiltinBrowser(reg, cfg, root, opts.BrowserPool, opts.BrowserScope, opts.BrowserSession)
+	browserLeasePending := browserSession != nil
+	defer func() {
+		if browserLeasePending {
+			browserSession.Release()
+		}
+	}()
 	// Use the caller-supplied shared host when set, so controllers for the same
 	// workspace root reuse running MCP processes (e.g. one CodeGraph daemon
 	// instead of one per tab). Otherwise construct a private host per controller.
@@ -725,6 +743,10 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		// close it. A no-op cleanup keeps Controller.Close happy without
 		// shutting down MCP processes that other controllers still use.
 		cleanup = func() {}
+	}
+	if browserSession != nil {
+		prev := cleanup
+		cleanup = func() { prev(); browserSession.Release() }
 	}
 
 	// LSP tools resolve their servers on PATH and spawn lazily on first query, so
@@ -1268,6 +1290,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		}
 	}
 	ctrl := control.New(ctrlOpts)
+	browserLeasePending = false
 	// Publish the controller to the extension UI hub's indirection: from here
 	// on, host/ui/* publishes ride ctrl.EmitExtensionEvent and blocking prompts
 	// ride ctrl.Ask, exactly as if the hub had been built after control.New.
@@ -1401,7 +1424,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		Memory:                  prompt.memory,
 		ProjectChecks:           prompt.projectChecks, ProjectSensitivePaths: prompt.sensitivePaths,
 	}
-	return finalizeBuildResult(&BuildResult{Controller: ctrl, Snapshot: snap, Runtime: runtimeSet, Owner: owner, Extensions: extensionMgr, Dispatcher: extensionDispatcher, ExtensionUI: extUIHub, ProviderResolver: providerResolver, BaseProviderResolver: baseResolver, Assembly: assembly, Phases: timer.done("assemble")}, !opts.deferPublish), nil
+	return finalizeBuildResult(&BuildResult{Controller: ctrl, Browser: browserSession, BrowserPool: opts.BrowserPool, BrowserScope: opts.BrowserScope, Snapshot: snap, Runtime: runtimeSet, Owner: owner, Extensions: extensionMgr, Dispatcher: extensionDispatcher, ExtensionUI: extUIHub, ProviderResolver: providerResolver, BaseProviderResolver: baseResolver, Assembly: assembly, Phases: timer.done("assemble")}, !opts.deferPublish), nil
 }
 
 // effectivePlannerModel centralizes planner precedence. Every role setting

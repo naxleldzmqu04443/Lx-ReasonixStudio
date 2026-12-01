@@ -4,6 +4,7 @@
 export interface HistoryMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
+  checkpointTurn?: number;
   reasoning?: string;
   images?: number; // attachments on a user turn; an image-only one has no text
   toolCalls?: { id: string; name: string; arguments?: string }[];

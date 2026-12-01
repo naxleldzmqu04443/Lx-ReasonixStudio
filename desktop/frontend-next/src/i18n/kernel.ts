@@ -110,6 +110,7 @@ const SAID: Record<string, string> = {
   "session.bind_failed": "接管这个会话失败了，重开一次窗口",
   "session.has_open_pane": "这个会话还开着面板，先关掉那个",
   "session.outside_workspace": "这个路径不在任何已知的工作区里",
+  "session.search_query_too_long": "搜索内容太长了，请缩短到 256 个字符以内",
   "hub.no_runtime_open": "还没有打开的会话",
 
   // ── 壁纸 ─────────────────────────────────────────────────────────

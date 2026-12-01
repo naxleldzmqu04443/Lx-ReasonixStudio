@@ -3,6 +3,7 @@ package boot
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,7 +13,7 @@ import (
 // unifiedBootToolNames is the provider-visible surface shared by every Agent
 // role setting under identical configuration (core tools + host-control tools).
 func unifiedBootToolNames() []string {
-	return []string{
+	names := []string{
 		"ask",
 		"bash",
 		"bash_output",
@@ -34,6 +35,11 @@ func unifiedBootToolNames() []string {
 		"wait",
 		"write_file",
 	}
+	if desktopBuiltinBrowser {
+		names = append(names, "browser_act", "browser_find", "browser_open", "browser_read")
+		slices.Sort(names)
+	}
+	return names
 }
 
 func TestBootToolContractMatchesProviderVisibleSurface(t *testing.T) {
@@ -58,6 +64,7 @@ system_prompt = "BASE"
 name = "test-model"
 kind = "boot-token-profile-test"
 model = "x"
+vision = true
 `)
 
 			req, entries := captureTokenProfileSurface(t, tc.tokenMode)

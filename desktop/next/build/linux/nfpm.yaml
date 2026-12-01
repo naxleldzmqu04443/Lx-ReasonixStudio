@@ -28,6 +28,39 @@ depends:
   - libgtk-3-0
   - libwebkit2gtk-4.1-0
   - pkexec
+  # Ubuntu 22.04 Chromium dependency baseline from the locked Playwright build.
+  # The font set keeps Chinese and other common scripts deterministic too.
+  - fonts-liberation
+  - fonts-noto-color-emoji
+  - fonts-unifont
+  - fonts-ipafont-gothic
+  - fonts-wqy-zenhei
+  - fonts-tlwg-loma-otf
+  - fonts-freefont-ttf
+  - libfontconfig1
+  - libfreetype6
+  - libasound2
+  - libatk-bridge2.0-0
+  - libatk1.0-0
+  - libatspi2.0-0
+  - libcairo2
+  - libcups2
+  - libdbus-1-3
+  - libdrm2
+  - libgbm1
+  - libglib2.0-0
+  - libnspr4
+  - libnss3
+  - libpango-1.0-0
+  - libwayland-client0
+  - libx11-6
+  - libxcb1
+  - libxcomposite1
+  - libxdamage1
+  - libxext6
+  - libxfixes3
+  - libxkbcommon0
+  - libxrandr2
 contents:
   # os.Executable resolves /usr/bin/reasonix-studio through the symlink, so
   # frontendAssets() finds the SPA as a sibling of the real binary here.
@@ -37,6 +70,9 @@ contents:
       mode: 0755
   - src: ./dist/deb-payload/frontend-next/dist
     dst: /usr/lib/reasonix-studio/frontend-next/dist
+    type: tree
+  - src: ./dist/deb-payload/browser
+    dst: /usr/lib/reasonix-studio/browser
     type: tree
   - src: ./dist/deb-payload/reasonix-studio-update-helper
     dst: /usr/lib/reasonix-studio/reasonix-studio-update-helper

@@ -169,10 +169,10 @@ func (a *Agent) resolveToolPolicy(ctx context.Context, turn *turnRuntime, plan *
 	if blocked, early := a.applyPlanModeAndProxy(ctx, plan); early {
 		return blocked, true
 	}
-	if blocked, early := a.applyCallContract(plan); early {
+	if blocked, early := a.applyContextualToolGate(ctx, plan); early {
 		return blocked, true
 	}
-	if blocked, early := a.applyContextualToolGate(ctx, plan); early {
+	if blocked, early := a.applyCallContract(plan); early {
 		return blocked, true
 	}
 	if blocked, early := a.applyDeliveryPolicyGates(ctx, turn, plan); early {
@@ -212,7 +212,17 @@ func contextualToolGateOutcome(ctx context.Context, target tool.Tool, name strin
 		return toolOutcome{}, false
 	}
 	msg := unavailableReason(ctx, target, name)
-	return toolOutcome{output: msg, blocked: true, errMsg: firstLine(msg)}, true
+	advisory := contextualUnavailableIsAdvisory(ctx, target)
+	outcome := toolOutcome{output: msg, blocked: !advisory, contextUnavailable: true}
+	if !advisory {
+		outcome.errMsg = firstLine(msg)
+	}
+	return outcome, true
+}
+
+func contextualUnavailableIsAdvisory(ctx context.Context, target tool.Tool) bool {
+	advisory, ok := target.(tool.AdvisoryContextualTool)
+	return ok && advisory.AdvisoryUnavailable(ctx)
 }
 
 // What the model is told when a contextual tool is out of context. The tool
@@ -666,7 +676,7 @@ func (a *Agent) finishToolExecution(ctx context.Context, plan *toolCallPlan) too
 	if de, ok := runTool.(tool.DetailedExecutor); ok {
 		var detailed tool.DetailedResult
 		detailed, err = de.ExecuteDetailed(cctx, runArgs)
-		result, images, execution = detailed.Output, detailed.Images, detailed.Execution
+		result, images, artifactPath, execution = detailed.Output, detailed.Images, detailed.ArtifactPath, detailed.Execution
 		// Annotate verification outcome when the host classified this call as a
 		// verifier. The exit status answers for the whole command, so it is a
 		// verdict about the verifier only when no later stage can decide it.

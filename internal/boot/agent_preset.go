@@ -49,6 +49,10 @@ func CoreProviderToolNames() []string {
 	return []string{
 		"bash",
 		"bash_output",
+		"browser_open",
+		"browser_read",
+		"browser_find",
+		"browser_act",
 		"kill_shell",
 		"wait",
 		"read_file",

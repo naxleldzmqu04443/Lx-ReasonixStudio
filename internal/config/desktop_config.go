@@ -17,29 +17,31 @@ type DesktopConfig struct {
 	Welcomed bool `toml:"welcomed"`
 	// SurfaceSlots is where the user put an extension's surface, keyed
 	// "<pluginId>:<surfaceId>". It outranks the extension's own suggestion.
-	SurfaceSlots            map[string]string `toml:"surface_slots"`
-	TerminalTheme           string            `toml:"terminal_theme"`             // auto|dark|light; auto follows the desktop app theme
-	ExternalOpener          string            `toml:"external_opener"`            // preferred installed app used by the desktop Open control
-	CloseBehavior           string            `toml:"close_behavior"`             // quit|background; desktop window close behavior
-	DisplayMode             string            `toml:"display_mode"`               // standard|compact (legacy "minimal" maps to compact); transcript display mode
-	ImageInputEnabled       *bool             `toml:"image_input_enabled"`        // nil/true enables user images and the built-in view_image tool
-	ShowImageEnabled        *bool             `toml:"show_image_enabled"`         // nil/true exposes the display-only show_image tool
-	BuiltinTimerEnabled     *bool             `toml:"builtin_timer_enabled"`      // nil/true exposes durable AI-created conversation reminders
-	WaitTimeoutHintEnabled  *bool             `toml:"wait_timeout_hint_enabled"`  // nil/true appends the background-job wait hint to the system prompt
-	SendTimestampsEnabled   *bool             `toml:"send_timestamps_enabled"`    // nil/true prefixes each user turn with its [yyyy-MM-dd HH:mm] send time; false keeps turns byte-identical
-	PreserveViewImages      bool              `toml:"preserve_view_images"`       // deprecated compatibility field; view_image now always archives its input
-	StatusBarStyle          string            `toml:"status_bar_style"`           // icon|text; desktop status bar metric labels
-	StatusBarItems          []string          `toml:"status_bar_items"`           // ordered visible desktop status bar items
-	DefaultToolApprovalMode string            `toml:"default_tool_approval_mode"` // ask|auto|yolo; defaults to auto for newly-created desktop sessions
-	CheckUpdates            *bool             `toml:"check_updates"`              // startup update checks; nil keeps the default enabled
-	UpdateChannel           string            `toml:"update_channel"`             // legacy: read for compatibility, never written back
-	Telemetry               *bool             `toml:"telemetry"`                  // anonymous launch ping plus scrubbed next-launch native crash diagnostics; nil keeps the default enabled
-	Metrics                 *bool             `toml:"metrics"`                    // aggregate desktop metrics (anonymous signal/bucket counts, including lifecycle health; no content); nil keeps the default enabled
-	ProviderAccess          []string          `toml:"provider_access"`            // desktop-only list of provider entries shown in Settings > Model > Access
-	ExpandThinking          bool              `toml:"expand_thinking"`            // deprecated compatibility alias: true maps to auto
-	ReasoningDisplayMode    string            `toml:"reasoning_display_mode"`
-	ConversationWidth       string            `toml:"conversation_width"` // standard|full; max transcript width; empty = standard
-	PinnedVersion           string            `toml:"pinned_version"`     // release pinned by a rollback; empty follows the channel
+	SurfaceSlots                           map[string]string `toml:"surface_slots"`
+	TerminalTheme                          string            `toml:"terminal_theme"`                             // auto|dark|light; auto follows the desktop app theme
+	ExternalOpener                         string            `toml:"external_opener"`                            // preferred installed app used by the desktop Open control
+	CloseBehavior                          string            `toml:"close_behavior"`                             // quit|background; desktop window close behavior
+	DisplayMode                            string            `toml:"display_mode"`                               // standard|compact (legacy "minimal" maps to compact); transcript display mode
+	ImageInputEnabled                      *bool             `toml:"image_input_enabled"`                        // nil/true enables user images and the built-in view_image tool
+	ShowImageEnabled                       *bool             `toml:"show_image_enabled"`                         // nil/true exposes the display-only show_image tool
+	BuiltinTimerEnabled                    *bool             `toml:"builtin_timer_enabled"`                      // nil/true exposes durable AI-created conversation reminders
+	BuiltinBrowserEnabled                  *bool             `toml:"builtin_browser_enabled"`                    // nil/true exposes the bundled Chromium browser tools
+	BuiltinBrowserAllowInvalidCertificates *bool             `toml:"builtin_browser_allow_invalid_certificates"` // nil/false authorizes explicit isolated contexts to ignore HTTPS errors
+	WaitTimeoutHintEnabled                 *bool             `toml:"wait_timeout_hint_enabled"`                  // nil/true appends the background-job wait hint to the system prompt
+	SendTimestampsEnabled                  *bool             `toml:"send_timestamps_enabled"`                    // nil/true prefixes each user turn with its [yyyy-MM-dd HH:mm] send time; false keeps turns byte-identical
+	PreserveViewImages                     bool              `toml:"preserve_view_images"`                       // deprecated compatibility field; view_image now always archives its input
+	StatusBarStyle                         string            `toml:"status_bar_style"`                           // icon|text; desktop status bar metric labels
+	StatusBarItems                         []string          `toml:"status_bar_items"`                           // ordered visible desktop status bar items
+	DefaultToolApprovalMode                string            `toml:"default_tool_approval_mode"`                 // ask|auto|yolo; defaults to auto for newly-created desktop sessions
+	CheckUpdates                           *bool             `toml:"check_updates"`                              // startup update checks; nil keeps the default enabled
+	UpdateChannel                          string            `toml:"update_channel"`                             // legacy: read for compatibility, never written back
+	Telemetry                              *bool             `toml:"telemetry"`                                  // anonymous launch ping plus scrubbed next-launch native crash diagnostics; nil keeps the default enabled
+	Metrics                                *bool             `toml:"metrics"`                                    // aggregate desktop metrics (anonymous signal/bucket counts, including lifecycle health; no content); nil keeps the default enabled
+	ProviderAccess                         []string          `toml:"provider_access"`                            // desktop-only list of provider entries shown in Settings > Model > Access
+	ExpandThinking                         bool              `toml:"expand_thinking"`                            // deprecated compatibility alias: true maps to auto
+	ReasoningDisplayMode                   string            `toml:"reasoning_display_mode"`
+	ConversationWidth                      string            `toml:"conversation_width"` // standard|full; max transcript width; empty = standard
+	PinnedVersion                          string            `toml:"pinned_version"`     // release pinned by a rollback; empty follows the channel
 	// MaxPanes caps concurrently driven sessions. Each pane owns plugin
 	// subprocesses, so the ceiling is real work; 0 keeps the default.
 	MaxPanes   int              `toml:"max_panes"`
@@ -80,6 +82,18 @@ func (c *Config) SetDesktopWaitTimeoutHintEnabled(enabled bool) error {
 func (c *Config) SetDesktopBuiltinTimerEnabled(enabled bool) error {
 	c.Desktop.BuiltinTimerEnabled = new(bool)
 	*c.Desktop.BuiltinTimerEnabled = enabled
+	return nil
+}
+
+func (c *Config) SetDesktopBuiltinBrowserEnabled(enabled bool) error {
+	c.Desktop.BuiltinBrowserEnabled = new(bool)
+	*c.Desktop.BuiltinBrowserEnabled = enabled
+	return nil
+}
+
+func (c *Config) SetDesktopBuiltinBrowserAllowInvalidCertificates(enabled bool) error {
+	c.Desktop.BuiltinBrowserAllowInvalidCertificates = new(bool)
+	*c.Desktop.BuiltinBrowserAllowInvalidCertificates = enabled
 	return nil
 }
 

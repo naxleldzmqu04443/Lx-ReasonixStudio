@@ -22,6 +22,7 @@ const (
 	NoticeCodeHookFailed                                        = "hook_failed"
 	NoticeCodeCancelledTurn                                     = "cancelled_turn_display"
 	NoticeCodeUnappliedSteer                                    = "unapplied_steer"
+	NoticeCodeDeferredSteer                                     = "deferred_steer"
 	NoticeCodeSessionRecoveryForked                             = "session_recovery_forked"
 	NoticeCodeSessionRecoveryAdopted                            = "session_recovery_adopted"
 	NoticeCodeSessionRecoveryAdoptedCovered                     = "session_recovery_adopted_covered"

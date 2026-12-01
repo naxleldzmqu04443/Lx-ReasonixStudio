@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"reasonix/internal/event"
+	"reasonix/internal/planmode"
 	"reasonix/internal/provider"
 	"reasonix/internal/tool"
 )
@@ -39,6 +40,32 @@ func TestContextualToolHostGateRunsBeforePermissionAndExecute(t *testing.T) {
 	}
 	if executions != 0 || len(gate.calls) != 0 {
 		t.Fatalf("unavailable tool crossed host gate: executions=%d permission=%+v", executions, gate.calls)
+	}
+}
+
+func TestPlanOnlyToolsRemindAndContinueOutsidePlanMode(t *testing.T) {
+	for _, target := range []tool.Tool{&SubmitPlanTool{}, &ConcludeNoChangesTool{}} {
+		out, handled := contextualToolGateOutcome(context.Background(), target, target.Name())
+		if !handled || out.blocked || !out.contextUnavailable || out.output != planmode.InactiveToolReminder {
+			t.Fatalf("%s outcome = %+v, handled=%v", target.Name(), out, handled)
+		}
+	}
+
+	reg := tool.NewRegistry()
+	reg.Add(&SubmitPlanTool{})
+	prov := &scriptedProvider{name: "p", turns: [][]provider.Chunk{
+		{toolCallChunk("plan", "submit_plan", `{}`), {Type: provider.ChunkDone}},
+		{{Type: provider.ChunkText, Text: "direct answer"}, {Type: provider.ChunkDone}},
+	}}
+	a := New(prov, reg, NewSession("sys"), Options{}, event.Discard)
+	if err := a.Run(context.Background(), "do the work directly"); err != nil {
+		t.Fatalf("advisory plan tool stopped the turn: %v", err)
+	}
+	if got := lastToolResult(a.Session(), "submit_plan"); got != planmode.InactiveToolReminder {
+		t.Fatalf("submit_plan reminder = %q", got)
+	}
+	if got := lastAssistantContent(a.Session()); got != "direct answer" {
+		t.Fatalf("final answer = %q", got)
 	}
 }
 

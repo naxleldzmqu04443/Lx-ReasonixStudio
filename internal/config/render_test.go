@@ -760,8 +760,8 @@ func BenchmarkRenderTOMLWithLSPServers(b *testing.B) {
 
 func TestNotificationsDefaultsKeepEventSwitchesEnabled(t *testing.T) {
 	cfg := Default()
-	if cfg.Notifications.Enabled {
-		t.Fatal("notifications.enabled default = true, want false")
+	if !cfg.Notifications.Enabled {
+		t.Fatal("notifications.enabled default = false, want true")
 	}
 	if !cfg.Notifications.TurnDone || !cfg.Notifications.ApprovalRequest || !cfg.Notifications.AskRequest {
 		t.Fatalf("notification event switches default off: %+v", cfg.Notifications)

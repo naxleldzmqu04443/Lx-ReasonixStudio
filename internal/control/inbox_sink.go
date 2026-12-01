@@ -16,6 +16,10 @@ func (s *inboxEventSink) Emit(e event.Event) {
 	if s == nil {
 		return
 	}
+	if s.c != nil && e.Kind == event.Notice && e.Code == event.NoticeCodeDeferredSteer && e.ItemID != "" {
+		s.c.onInboxDeferredSteer(e.ItemID)
+		return
+	}
 	if s.inner != nil {
 		s.inner.Emit(e)
 	}

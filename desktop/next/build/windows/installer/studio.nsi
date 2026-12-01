@@ -122,6 +122,10 @@ Section "install"
   SetOutPath "$INSTDIR\frontend-next\dist"
   File /r "${PAYLOAD}\frontend-next\dist\*"
 
+  ; The AI browser is a separate fixed Chromium, not the WebView2 UI runtime.
+  SetOutPath "$INSTDIR\browser"
+  File /r "${PAYLOAD}\browser\*"
+
   SetOutPath "$INSTDIR"
   Call EnsureWebView2
 
@@ -149,6 +153,7 @@ Section "uninstall"
   Delete "$INSTDIR\appicon.ico"
   Delete "$INSTDIR\uninstall.exe"
   RMDir /r "$INSTDIR\frontend-next"
+  RMDir /r "$INSTDIR\browser"
   ; Only the directory this installer created; /r on $INSTDIR would take a
   ; user's files with it if they ever installed into a shared folder.
   RMDir "$INSTDIR"

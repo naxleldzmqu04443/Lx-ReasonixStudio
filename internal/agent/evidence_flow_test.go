@@ -9,6 +9,7 @@ import (
 	"reasonix/internal/event"
 	"reasonix/internal/evidence"
 	"reasonix/internal/instruction"
+	"reasonix/internal/planmode"
 	"reasonix/internal/provider"
 	"reasonix/internal/tool"
 )
@@ -668,7 +669,7 @@ func TestTodoWriteOnlyTurnMayEndWithIncompleteTodos(t *testing.T) {
 	}
 }
 
-func TestReadOnlyContextAndTodoTurnMayEndWithIncompleteTodos(t *testing.T) {
+func TestReadOnlyContextAndTodoReminderMayEndNormally(t *testing.T) {
 	todoWrite, ok := tool.LookupBuiltin("todo_write")
 	if !ok {
 		t.Fatal("todo_write builtin not registered")
@@ -692,8 +693,8 @@ func TestReadOnlyContextAndTodoTurnMayEndWithIncompleteTodos(t *testing.T) {
 	if prov.call != 2 {
 		t.Fatalf("provider calls = %d, want 2 without readiness retry", prov.call)
 	}
-	if got := lastToolResult(a.sess.conversation, "todo_write"); !strings.Contains(got, "Todos updated") {
-		t.Fatalf("todo_write result = %q, want successful todo update", got)
+	if got := lastToolResult(a.sess.conversation, "todo_write"); got != planmode.InactiveToolReminder {
+		t.Fatalf("todo_write reminder = %q", got)
 	}
 }
 

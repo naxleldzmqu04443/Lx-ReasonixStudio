@@ -12,6 +12,14 @@ export interface ModelSettingsDraft {
   vision: boolean;
 }
 
+// The global default from the kernel's agent.compact_ratio. A model that has
+// not been given a ratio of its own shows this instead of a stale number.
+const DEFAULT_COMPACTION_RATIO = 0.28;
+
+// A model the source has no ladder row for yet still has to be configurable,
+// so the widest vocabulary is offered rather than a menu with one entry.
+const FALLBACK_EFFORT_LEVELS = ["disabled", "low", "medium", "high", "max"];
+
 export function ProviderModelDialog({ initial, isNew, duplicate, visionLocked, efforts = [], busy = false, error = "", onClose, onApply, onDelete }: {
   initial: ModelSettingsDraft;
   isNew: boolean;
@@ -41,7 +49,9 @@ export function ProviderModelDialog({ initial, isNew, duplicate, visionLocked, e
     ratio === "" || !Number.isFinite(ratioValue) || ratioValue < 0.1 || ratioValue > 0.9
     || Math.abs(ratioValue * 100 - Math.round(ratioValue * 100)) > 1e-9
   );
-  const shownRatio = !ratioBad && ratio !== "" ? ratioValue : 0.85;
+  const shownRatio = !ratioBad && ratio !== "" ? ratioValue : DEFAULT_COMPACTION_RATIO;
+  const declaredEfforts = efforts.filter((level) => level !== "auto");
+  const effortLevels = declaredEfforts.length > 0 ? declaredEfforts : FALLBACK_EFFORT_LEVELS;
   const invalid = !model || (isNew && duplicate(model)) || contextBad || outputBad || ratioBad;
 
   return createPortal(
@@ -81,7 +91,7 @@ export function ProviderModelDialog({ initial, isNew, duplicate, visionLocked, e
                   customCompaction: checked,
                   // An empty value now unambiguously means inherit. This lets
                   // Save recover even if React batches the checkbox click.
-                  compactionRatio: checked ? current.compactionRatio || "0.85" : "",
+                  compactionRatio: checked ? current.compactionRatio || String(DEFAULT_COMPACTION_RATIO) : "",
                 }));
               }} />
             <span>
@@ -130,7 +140,7 @@ export function ProviderModelDialog({ initial, isNew, duplicate, visionLocked, e
             <span>{t("压缩思考强度")}</span>
             <select value={draft.compactionEffort} onChange={(event) => setDraft({ ...draft, compactionEffort: event.target.value })}>
               <option value="">{t("默认（模型默认思考强度）")}</option>
-              {efforts.filter((level) => level !== "auto").map((level) => <option key={level} value={level}>{level}</option>)}
+              {effortLevels.map((level) => <option key={level} value={level}>{level}</option>)}
             </select>
             <i>{t("仅用于上下文压缩，回答继续使用原来的思考强度。")}</i>
           </label>

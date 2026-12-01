@@ -16,6 +16,7 @@ func (visibilityRecorder) RecordGoalReport(tool.GoalReport) (string, error) { re
 func TestContextualBuiltinVisibilityFollowsOwningContext(t *testing.T) {
 	goal, _ := tool.LookupBuiltin("update_goal")
 	step, _ := tool.LookupBuiltin("complete_step")
+	todo, _ := tool.LookupBuiltin("todo_write")
 	jobNames := []string{"bash_output", "wait", "kill_shell"}
 
 	if goal.(tool.ContextualTool).ProviderVisible(context.Background()) {
@@ -29,6 +30,13 @@ func TestContextualBuiltinVisibilityFollowsOwningContext(t *testing.T) {
 	}
 	if step.(tool.ContextualTool).ProviderVisible(planmode.WithActive(context.Background(), true)) {
 		t.Fatal("complete_step visible during Plan mode")
+	}
+	if todo.(tool.ContextualTool).ProviderVisible(context.Background()) {
+		t.Fatal("todo_write executable outside Plan mode")
+	}
+	advisory := todo.(tool.AdvisoryContextualTool)
+	if !advisory.AdvisoryUnavailable(context.Background()) || advisory.Unavailable(context.Background()) != planmode.InactiveToolReminder {
+		t.Fatal("todo_write did not expose the shared non-Plan reminder")
 	}
 	for _, name := range jobNames {
 		t.Run(name, func(t *testing.T) {

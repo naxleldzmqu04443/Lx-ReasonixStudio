@@ -27,4 +27,15 @@ describe("shortArgs / argValue", () => {
     expect(argValue("plain text beyond 96 chars ".repeat(4))).toBe("plain text beyond 96 chars ".repeat(4).replace(/\s+/g, " "));
     expect(argValue("plain text beyond 96 chars ".repeat(4))).toHaveLength(("plain text beyond 96 chars ".repeat(4)).length);
   });
+
+  it("shows browser parameters even when they have no generic headline key", () => {
+    const raw = JSON.stringify({ what: "screenshot", tab: "t2" });
+    expect(argValue(raw, "browser_read")).toBe('{"what":"screenshot","tab":"t2"}');
+    expect(shortArgs(raw, "browser_read")).toBe('{"what":"screenshot","tab":"t2"}');
+  });
+
+  it("keeps browser_act steps available for expansion", () => {
+    const raw = JSON.stringify({ tab: "t1", steps: [{ action: "click", ref: "e17" }] });
+    expect(argValue(raw, "browser_act")).toBe(raw);
+  });
 });

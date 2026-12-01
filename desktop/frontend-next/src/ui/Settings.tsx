@@ -665,6 +665,28 @@ export function Settings({ port, status, theme, onTheme, contrast, onContrast, w
                   onClick={() => onLook({ ...look, sendTimestampsEnabled: look.sendTimestampsEnabled === false })}
                 />
               </div>
+              <div className="lrow">
+                <span className="tx">
+                  <span className="lb">{t("启用内置浏览器")}</span>
+                  <span className="ds">{t("使用软件内置的固定版本 Chromium，允许 AI 打开、读取、操作和调试网页。关闭后浏览器工具不会发送给模型。")}</span>
+                </span>
+                <Switch
+                  on={look.builtinBrowserEnabled !== false}
+                  label={t("启用内置浏览器")}
+                  onClick={() => onLook({ ...look, builtinBrowserEnabled: look.builtinBrowserEnabled === false })}
+                />
+              </div>
+              <div className="lrow">
+                <span className="tx">
+                  <span className="lb">{t("允许无效 HTTPS 证书")}</span>
+                  <span className="ds">{t("授权 AI 仅在新建隔离浏览器会话时忽略自签名或无效证书。默认仍校验证书，不影响系统浏览器。")}</span>
+                </span>
+                <Switch
+                  on={look.builtinBrowserAllowInvalidCertificates === true}
+                  label={t("允许无效 HTTPS 证书")}
+                  onClick={() => onLook({ ...look, builtinBrowserAllowInvalidCertificates: look.builtinBrowserAllowInvalidCertificates !== true })}
+                />
+              </div>
               <CompactionRatio port={port} onChanged={onChanged} />
             </Group>
           )}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"reasonix/internal/browser"
 	"reasonix/internal/command"
 	"reasonix/internal/control"
 	"reasonix/internal/extension"
@@ -29,8 +30,15 @@ import (
 // cleanup so sidecars die with their controller generation.
 type BuildResult struct {
 	Controller *control.Controller
-	Snapshot   *extension.RuntimeSnapshot
-	Runtime    *extension.RuntimeSet
+	// Browser is the browser session shared by the model tools and the desktop
+	// workbench. Nil means the built-in browser is disabled for this runtime.
+	Browser *browser.Session
+	// BrowserPool and BrowserScope carry the desktop host binding through a
+	// model, effort or extension rebuild without merging conversation state.
+	BrowserPool  *browser.Pool
+	BrowserScope string
+	Snapshot     *extension.RuntimeSnapshot
+	Runtime      *extension.RuntimeSet
 	// Owner is the session-lineage lifecycle owner. Independent builds receive
 	// independent owners; RebuildFrom reuses the previous owner so only that
 	// lineage's old generation drains.

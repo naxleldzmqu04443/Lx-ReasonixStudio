@@ -92,15 +92,30 @@ function useSettling(running: boolean): { pop: boolean; swap: boolean } {
 // un-truncating the summary. Click the argument to toggle full value. A cut
 // value ends in "……" so it reads as expandable without hovering or clicking:
 // the CSS ellipsis alone never fires on a wide card where 96 characters fit.
-function CardArg({ raw, streaming, chars }: { raw?: string; streaming?: boolean; chars?: number }) {
+export function selectionIsActive(selection: Pick<Selection, "isCollapsed"> | null): boolean {
+  return selection?.isCollapsed === false;
+}
+
+export function pointerGestureSelectedText(
+  start: { x: number; y: number } | null,
+  end: { x: number; y: number },
+  selection: Pick<Selection, "isCollapsed"> | null,
+): boolean {
+  if (selectionIsActive(selection)) return true;
+  if (!start) return false;
+  return Math.hypot(end.x - start.x, end.y - start.y) > 4;
+}
+
+function CardArg({ raw, toolName = "", streaming, chars }: { raw?: string; toolName?: string; streaming?: boolean; chars?: number }) {
   const [open, setOpen] = useState(false);
+  const pointerStart = useRef<{ x: number; y: number } | null>(null);
   if (streaming) {
     return (chars ?? 0) > 0 ? <span className="arg shim">{tokens(chars!)} 字符</span> : null;
   }
   if (!raw) return null;
-  const brief = shortArgs(raw);
+  const brief = shortArgs(raw, toolName);
   if (!brief) return null;
-  const full = argValue(raw);
+  const full = argValue(raw, toolName);
   const expandable = full.length > brief.length;
   return (
     <span
@@ -108,7 +123,16 @@ function CardArg({ raw, streaming, chars }: { raw?: string; streaming?: boolean;
       data-search-body
       title={expandable ? t(open ? "收起" : "展开完整参数") : undefined}
       role={expandable ? "button" : undefined}
-      onClick={expandable ? () => setOpen(!open) : undefined}
+      onPointerDown={expandable ? (event) => {
+        pointerStart.current = { x: event.clientX, y: event.clientY };
+      } : undefined}
+      onPointerCancel={expandable ? () => { pointerStart.current = null; } : undefined}
+      onClick={expandable ? (event) => {
+        const start = pointerStart.current;
+        pointerStart.current = null;
+        if (pointerGestureSelectedText(start, { x: event.clientX, y: event.clientY }, window.getSelection())) return;
+        setOpen((value) => !value);
+      } : undefined}
     >
       {open ? full : expandable ? brief + "……" : brief}
     </span>
@@ -150,7 +174,7 @@ export function ToolCard({
   // Showing that count is the difference between a card that is visibly filling
   // and one that sits blank until the whole file arrives at once.
   const streaming = running && !tool.args && (tool.argChars ?? 0) > 0;
-  const arg = tool.name === "todo_write" ? null : <CardArg raw={tool.args} streaming={streaming} chars={tool.argChars ?? 0} />;
+  const arg = tool.name === "todo_write" ? null : <CardArg raw={tool.args} toolName={shown} streaming={streaming} chars={tool.argChars ?? 0} />;
   // A shell result carries its exit status separately from stdout, and stdout
   // alone cannot say whether the command worked.
   const ex = tool.execution;
@@ -173,8 +197,9 @@ export function ToolCard({
   // one claim — done, still going, or stuck — so the card says the claim rather
   // than the object carrying it.
   const goal = tool.name === "update_goal" ? goalUpdate(tool.args) : null;
+	const browserScreenshot = shown === "browser_read" && argOf(tool.args, "what") === "screenshot";
 	const sourceImagePath = shown === "view_image" || shown === "show_image" ? argOf(tool.args, "path", "file_path") : "";
-	const imagePath = sourceImagePath ? (tool.imagePath || sourceImagePath) : "";
+	const imagePath = browserScreenshot ? (tool.imagePath || "") : sourceImagePath ? (tool.imagePath || sourceImagePath) : "";
   return (
     <div className="call" data-entrance={entrance ? undefined : "off"} data-item={itemId} data-k={KINDED.has(categoryOf(shown)) ? categoryOf(shown) : undefined} data-running={running ? "" : undefined}>
       <div className="g">
@@ -221,9 +246,14 @@ export function ToolCard({
               {goal.reason && <span className="rs" data-search-body>{goal.reason}</span>}
             </div>
           )}
-		  {imagePath && children.length === 0 && (shown === "show_image"
-		    ? <ShowImageThumbnail path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />
-		    : <ViewImageLink path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />)}
+		  {imagePath && children.length === 0 && (browserScreenshot
+		    ? <>
+		        {tool.output && <ToolOutput name={shown} text={tool.output} bound={tool.bound} id={tool.id} forceOpen />}
+		        <ShowImageThumbnail path={imagePath} displayPath={t("浏览器截图")} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />
+		      </>
+		    : shown === "show_image"
+		      ? <ShowImageThumbnail path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />
+		      : <ViewImageLink path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />)}
           {!imagePath && !tool.diff && !goal && tool.name !== "todo_write" && tool.output && !echoed && children.length === 0 && (
             <ToolOutput name={shown} text={tool.output} bound={tool.bound} id={tool.id} forceOpen={searchHit} />
           )}
@@ -270,8 +300,9 @@ export function ToolCard({
 
 function NestedCall({ tool, forceOpen = false }: { tool: Tool; forceOpen?: boolean }) {
   const shown = tool.resolvedName || tool.name;
+	const browserScreenshot = shown === "browser_read" && argOf(tool.args, "what") === "screenshot";
 	const sourceImagePath = shown === "view_image" || shown === "show_image" ? argOf(tool.args, "path", "file_path") : "";
-	const imagePath = sourceImagePath ? (tool.imagePath || sourceImagePath) : "";
+	const imagePath = browserScreenshot ? (tool.imagePath || "") : sourceImagePath ? (tool.imagePath || sourceImagePath) : "";
   return (
     <div className="call" data-k={KINDED.has(categoryOf(shown)) ? categoryOf(shown) : undefined}>
       <div className="g">
@@ -282,12 +313,17 @@ function NestedCall({ tool, forceOpen = false }: { tool: Tool; forceOpen?: boole
         <div className="hl">
           <span className="nm">{labelFor(shown)}</span>
           <span className="tag" title={tagHint(tool)}>{tagFor(tool)}</span>
-          <CardArg raw={tool.args} />
+          <CardArg raw={tool.args} toolName={shown} />
           <Cost tools={[tool]} />
         </div>
-		{imagePath && <div className="out">{shown === "show_image"
-		  ? <ShowImageThumbnail path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />
-		  : <ViewImageLink path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />}</div>}
+		{imagePath && <div className="out">{browserScreenshot
+		  ? <>
+		      {tool.output && <ToolOutput name={shown} text={tool.output} id={tool.id} forceOpen />}
+		      <ShowImageThumbnail path={imagePath} displayPath={t("浏览器截图")} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />
+		    </>
+		  : shown === "show_image"
+		    ? <ShowImageThumbnail path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />
+		    : <ViewImageLink path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />}</div>}
         {!imagePath && tool.output && (
           <div className="out">
             <ToolOutput name={shown} text={tool.output} id={tool.id} forceOpen={forceOpen} />

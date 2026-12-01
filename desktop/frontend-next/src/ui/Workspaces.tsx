@@ -1,6 +1,6 @@
-import { Fragment, memo, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
-import type { HubPort, RuntimeView, TreeSession, TreeWorkspace } from "../port/hub";
+import type { HubPort, RuntimeView, SessionSearchProgress, TreeSession, TreeWorkspace } from "../port/hub";
 import type { Adder } from "./addws";
 
 const parentOf = (root: string) => root.replace(/[/\\]+$/, "").split(/[/\\]/).slice(-2, -1)[0] ?? "";
@@ -113,6 +113,35 @@ export function draftRuntimesForWorkspace(
   return runtimes.filter((rt) => rt.root === root && !rt.sessionPath && !boundRuntimeIds.has(rt.id));
 }
 
+// Opening a search hit refreshes the ordinary workspace tree because that
+// transcript now owns a runtime. Keep the filtered result list and only copy
+// its live binding across; repeating the full content search here makes one
+// click look like a second search and can rescan every transcript.
+export function syncSearchTreeState(results: TreeWorkspace[], current: TreeWorkspace[]): TreeWorkspace[] {
+  const workspaces = new Map(current.map((workspace) => [workspace.root, workspace]));
+  return results.map((workspace) => {
+    const liveWorkspace = workspaces.get(workspace.root);
+    if (!liveWorkspace) return workspace;
+    const sessions = new Map<string, TreeSession>();
+    const collect = (items: TreeSession[]) => {
+      for (const session of items) {
+        sessions.set(session.path, session);
+        if (session.copies?.length) collect(session.copies);
+      }
+    };
+    collect(liveWorkspace.sessions);
+    const sync = (session: TreeSession): TreeSession => {
+      const live = sessions.get(session.path);
+      return {
+        ...session,
+        runtimeId: live ? live.runtimeId : session.runtimeId,
+        copies: session.copies?.map(sync),
+      };
+    };
+    return { ...workspace, open: liveWorkspace.open, sessions: workspace.sessions.map(sync) };
+  });
+}
+
 function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, onOpen, onFocus, onClose, liveIds, attentionIds, runningIds, unreadIds, sentIds, onRename, onError, adder }: Props) {
   const [busy, setBusy] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -124,13 +153,97 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
   const sessionDetails = useRef(new Map<string, string>());
   // Conversations whose conflict copies the reader asked to see.
   const [spread, setSpread] = useState<Set<string>>(new Set());
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [searchContent, setSearchContent] = useState(false);
+  const [searchTree, setSearchTree] = useState<TreeWorkspace[]>([]);
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [searchProgress, setSearchProgress] = useState<SessionSearchProgress | null>(null);
+  const searchSequence = useRef(0);
+  const searchCache = useRef(new Map<string, { tree: TreeWorkspace[]; progress: SessionSearchProgress }>());
   // The kernel refuses past its own ceiling either way; this only decides when
   // the button greys out instead of failing on click.
   const maxPanes = hub.maxPanes();
   const full = runtimes.length >= maxPanes;
   // Two folders can share a name — a worktree copy carries the project's own.
   // Only then is the extra word worth the room it takes.
-  const twice = new Set(tree.map((w) => w.name).filter((n, i, all) => all.indexOf(n) !== i));
+  const normalizedQuery = query.trim();
+  const searching = normalizedQuery.length > 0;
+  const shownTree = searching ? searchTree : tree;
+  const fallbackTree = hub.searchSessions ? null : tree;
+  const twice = new Set(shownTree.map((w) => w.name).filter((n, i, all) => all.indexOf(n) !== i));
+
+  useEffect(() => {
+    searchCache.current.clear();
+    setSearchTree((current) => current.length > 0 ? syncSearchTreeState(current, tree) : current);
+  }, [tree]);
+
+  useEffect(() => {
+    const sequence = ++searchSequence.current;
+    if (!normalizedQuery) {
+      setSearchTree([]);
+      setSearchBusy(false);
+      setSearchProgress(null);
+      return;
+    }
+    const abort = new AbortController();
+    const cacheKey = `${caseSensitive ? "1" : "0"}\u0000${searchContent ? "1" : "0"}\u0000${normalizedQuery}`;
+    const cached = searchCache.current.get(cacheKey);
+    if (cached) {
+      setSearchTree(cached.tree);
+      setSearchProgress(cached.progress);
+      setSearchBusy(false);
+      return;
+    }
+    setSearchBusy(true);
+    setSearchTree([]);
+    setSearchProgress({ phase: "indexing", scanned: 0, total: 0, matches: 0 });
+    let latestProgress: SessionSearchProgress = { phase: "indexing", scanned: 0, total: 0, matches: 0 };
+    const timer = window.setTimeout(() => {
+      const request = hub.searchSessions
+        ? hub.searchSessions(
+            { query: normalizedQuery, caseSensitive, content: searchContent },
+            (progress) => {
+              latestProgress = progress;
+              if (searchSequence.current === sequence) setSearchProgress(progress);
+            },
+            abort.signal,
+          )
+        : Promise.resolve((fallbackTree ?? []).map((workspace) => ({
+            ...workspace,
+            sessions: workspace.sessions.filter((session) => {
+              const title = session.title || session.name;
+              return caseSensitive
+                ? title.includes(normalizedQuery)
+                : title.toLocaleLowerCase().includes(normalizedQuery.toLocaleLowerCase());
+            }),
+          })).filter((workspace) => workspace.sessions.length > 0));
+      void request.then((next) => {
+        if (searchSequence.current === sequence) {
+          setSearchTree(next);
+          if (!hub.searchSessions) {
+            const total = (fallbackTree ?? []).reduce((sum, workspace) => sum + workspace.sessions.length, 0);
+            const matches = next.reduce((sum, workspace) => sum + workspace.sessions.length, 0);
+            latestProgress = { phase: "done", scanned: total, total, matches };
+            setSearchProgress(latestProgress);
+          }
+          const matches = next.reduce((sum, workspace) => sum + workspace.sessions.length, 0);
+          const progress = { ...latestProgress, phase: "done" as const, matches };
+          searchCache.current.set(cacheKey, { tree: next, progress });
+          if (searchCache.current.size > 32) searchCache.current.delete(searchCache.current.keys().next().value!);
+        }
+      }).catch((error) => {
+        if (searchSequence.current === sequence && !(error instanceof DOMException && error.name === "AbortError")) onError(error);
+      }).finally(() => {
+        if (searchSequence.current === sequence) setSearchBusy(false);
+      });
+    }, 180);
+    return () => {
+      window.clearTimeout(timer);
+      abort.abort();
+    };
+  }, [caseSensitive, fallbackTree, hub, normalizedQuery, onError, searchContent]);
 
   // A row that is already open is a pane to focus, never a second runtime for
   // one transcript — the kernel refuses that, and it is what forked a recovery
@@ -247,8 +360,25 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
     <>
       <div className="rail-hd">
         <div className="lbl">
-          {t("工作区")}<span className="c">{tree.length}</span>
+          {t("工作区")}<span className="c">{searching ? shownTree.length : tree.length}</span>
         </div>
+        <button
+          className="searchws"
+          data-on={searchOpen ? "" : undefined}
+          title={t("搜索对话记录")}
+          aria-label={t("搜索对话记录")}
+          onClick={() => {
+            setSearchOpen((open) => {
+              if (open) setQuery("");
+              return !open;
+            });
+          }}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="6.8" cy="6.8" r="3.8" />
+            <path d="m9.7 9.7 3.1 3.1" />
+          </svg>
+        </button>
         <button
           className="addws"
           data-busy={adder.busy ? "" : undefined}
@@ -261,6 +391,50 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
           </svg>
         </button>
       </div>
+
+      {searchOpen && (
+        <div className="wssearch">
+          <div className="wssearch-box" data-busy={searchBusy ? "" : undefined}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="6.8" cy="6.8" r="3.8" />
+              <path d="m9.7 9.7 3.1 3.1" />
+            </svg>
+            <input
+              autoFocus
+              value={query}
+              maxLength={256}
+              placeholder={t("搜索对话记录")}
+              aria-label={t("搜索对话记录")}
+              onChange={(event) => setQuery(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setQuery("");
+                  setSearchOpen(false);
+                }
+              }}
+            />
+            {query && <button aria-label={t("清除搜索")} onClick={() => setQuery("")}>×</button>}
+          </div>
+          <div className="wssearch-options">
+            <label><input type="checkbox" checked={caseSensitive} onChange={(event) => setCaseSensitive(event.currentTarget.checked)} />{t("区分大小写")}</label>
+            <label><input type="checkbox" checked={searchContent} onChange={(event) => setSearchContent(event.currentTarget.checked)} />{t("搜索内容")}</label>
+          </div>
+          {searching && (
+            <div className="wssearch-progress" data-phase={(searchProgress ?? { phase: "indexing" }).phase} role="status" aria-live="polite">
+              <span>{(searchProgress ?? { phase: "indexing" }).phase === "indexing"
+                ? t("正在整理会话…")
+                : searchProgress?.phase === "done"
+                  ? t("已搜索 {total} 个会话 · 匹配 {matches}", { total: searchProgress.total, matches: searchProgress.matches })
+                  : t("已扫描 {scanned} / {total} · 匹配 {matches}", {
+                      scanned: searchProgress?.scanned ?? 0,
+                      total: searchProgress?.total ?? 0,
+                      matches: searchProgress?.matches ?? 0,
+                    })}</span>
+              <i><b style={!searchProgress || searchProgress.phase === "indexing" ? undefined : { width: `${searchProgress.total > 0 ? Math.round((searchProgress.scanned / searchProgress.total) * 100) : 0}%` }} /></i>
+            </div>
+          )}
+        </div>
+      )}
 
       {adder.typing === "rail" && (
         <form
@@ -278,15 +452,15 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
 
       <div className="scroll">
         <div role="tree" aria-label={t("工作区与会话")}>
-          {tree.map((ws) => {
-            const shut = folded.has(ws.root);
+          {shownTree.map((ws) => {
+            const shut = searching ? false : folded.has(ws.root);
             const openPanes = panesOf(ws.root);
-            const draftRuntimes = draftRuntimesForWorkspace(ws.root, runtimes, ws.sessions);
+            const draftRuntimes = searching ? [] : draftRuntimesForWorkspace(ws.root, runtimes, ws.sessions);
             const workspaceOpen = ws.open || openPanes.length > 0;
             const workspaceAttention = openPanes.some((id) => attentionIds.has(id));
             const workspaceRunning = openPanes.some((id) => runningIds.has(id));
             const workspaceUnread = openPanes.some((id) => unreadIds.has(id));
-            const sessionLimit = sessionLimits[ws.root] ?? INITIAL_SESSIONS;
+            const sessionLimit = searching ? ws.sessions.length : (sessionLimits[ws.root] ?? INITIAL_SESSIONS);
             const moreLabel = sessionMoreLabel(sessionLimit, ws.sessions.length);
             // Only while the question is on screen: panesOf walks every runtime.
             const doomed = confirm === ws.root ? openPanes : [];
@@ -578,7 +752,7 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
                     );
                   })}
 
-                {!shut && ws.sessions.length > INITIAL_SESSIONS && (
+                {!searching && !shut && ws.sessions.length > INITIAL_SESSIONS && (
                   <button
                     className="sessmore"
                     onClick={() =>
@@ -594,7 +768,8 @@ function WorkspacesView({ hub, tree, runtimes, active, folded, reload, onFold, o
               </div>
             );
           })}
-          {tree.length === 0 && <div className="ws-empty">{t("还没有文件夹")}</div>}
+          {!searching && tree.length === 0 && <div className="ws-empty">{t("还没有文件夹")}</div>}
+          {searching && !searchBusy && shownTree.length === 0 && <div className="ws-empty">{t("没有匹配的会话")}</div>}
         </div>
       </div>
 

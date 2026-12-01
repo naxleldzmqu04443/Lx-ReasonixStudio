@@ -39,6 +39,8 @@ const (
 const (
 	LocalOnlyToolName = "__reasonix_local_only__"
 	LocalOnlyToolID   = "__reasonix_local_only__"
+
+	ToolResultStatusContextUnavailable = "context_unavailable"
 )
 
 // Message is a single conversation message.
@@ -78,15 +80,16 @@ type Message struct {
 	// web_search_call items use this path; other providers ignore the field.
 	// Keeping the opaque JSON on the assistant turn makes resume/restart safe,
 	// while omitempty keeps old session files byte-compatible when unused.
-	ResponsesItems  []json.RawMessage `json:"responses_items,omitempty"`
-	ToolCallID      string            `json:"tool_call_id,omitempty"`    // links a tool result to its call
-	Name            string            `json:"name,omitempty"`            // tool message: tool name
-	MemoryCitations []MemoryCitation  `json:"memoryCitations,omitempty"` // local UI metadata; provider requests ignore it
-	WorkDurationMs  int64             `json:"workDurationMs,omitempty"`  // local UI metadata; provider requests ignore it
-	CreatedAt       int64             `json:"createdAt,omitempty"`       // local UI metadata; unix milliseconds; stripped before provider requests
-	Edited          bool              `json:"edited,omitempty"`          // local UI metadata; provider requests ignore it
-	Original        string            `json:"original,omitempty"`        // user prompt before inline edit
-	// ImageArtifactPath is a durable host-local preview path for view_image.
+	ResponsesItems   []json.RawMessage `json:"responses_items,omitempty"`
+	ToolCallID       string            `json:"tool_call_id,omitempty"` // links a tool result to its call
+	Name             string            `json:"name,omitempty"`         // tool message: tool name
+	ToolResultStatus string            `json:"tool_result_status,omitempty"`
+	MemoryCitations  []MemoryCitation  `json:"memoryCitations,omitempty"` // local UI metadata; provider requests ignore it
+	WorkDurationMs   int64             `json:"workDurationMs,omitempty"`  // local UI metadata; provider requests ignore it
+	CreatedAt        int64             `json:"createdAt,omitempty"`       // local UI metadata; unix milliseconds; stripped before provider requests
+	Edited           bool              `json:"edited,omitempty"`          // local UI metadata; provider requests ignore it
+	Original         string            `json:"original,omitempty"`        // user prompt before inline edit
+	// ImageArtifactPath is a durable host-local preview path for image-producing tools.
 	// ModelMessages always strips it before provider serialization.
 	ImageArtifactPath string `json:"image_artifact_path,omitempty"`
 	// LocalOnly marks durable transcript content that must never be sent to a

@@ -320,6 +320,24 @@ func TestHistoryMessagesCountAttachmentsOnATextlessTurn(t *testing.T) {
 	}
 }
 
+func TestHistoryMessagesCarryAuthoritativeCheckpointTurns(t *testing.T) {
+	got := historyMessagesWithCheckpointTurns([]provider.Message{
+		{Role: provider.RoleUser, Content: "first"},
+		{Role: provider.RoleAssistant, Content: "answer"},
+		{Role: provider.RoleUser, Content: "second"},
+	}, map[int]int{0: 4, 2: 9})
+
+	if got[0].CheckpointTurn == nil || *got[0].CheckpointTurn != 4 {
+		t.Fatalf("first checkpoint turn = %v, want 4", got[0].CheckpointTurn)
+	}
+	if got[1].CheckpointTurn != nil {
+		t.Fatalf("assistant checkpoint turn = %v, want nil", got[1].CheckpointTurn)
+	}
+	if got[2].CheckpointTurn == nil || *got[2].CheckpointTurn != 9 {
+		t.Fatalf("second checkpoint turn = %v, want 9", got[2].CheckpointTurn)
+	}
+}
+
 func TestSessionsListPreviewStripsTransientReasoningLanguageBlock(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "session.jsonl")

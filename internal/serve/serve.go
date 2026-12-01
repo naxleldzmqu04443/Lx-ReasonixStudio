@@ -229,7 +229,7 @@ func (s *Server) switchModelLocked(ctx context.Context, ref string) error {
 	prevPath := cur.SessionPath()
 	migration := boot.CaptureRuntimeMigration(cur)
 
-	newCtrl, err := s.build(ctx, ref)
+	newCtrl, built, err := s.build(ctx, ref)
 	if err != nil {
 		return fmt.Errorf("switch model: %w", err)
 	}
@@ -242,6 +242,7 @@ func (s *Server) switchModelLocked(ctx context.Context, ref string) error {
 	// switch must not silently reset — approval mode, plan mode, a running goal.
 	prevCtrl, _ := cur.(*control.Controller)
 	if err := boot.ApplyRuntimeMigration(newCtrl, prevCtrl, migration); err != nil {
+		newCtrl.ReleaseResources()
 		return fmt.Errorf("switch model: %w", err)
 	}
 	newPath := newCtrl.SessionPath()
@@ -295,6 +296,9 @@ func (s *Server) switchModelLocked(ctx context.Context, ref string) error {
 	}
 	s.ctrl = newCtrl
 	s.mu.Unlock()
+	if built != nil {
+		s.lastBuild = built
+	}
 	s.refreshProviderSetup(currentModelRef(newCtrl))
 
 	// Off-lock: tear down the old controller. Close can block up to 15s.
@@ -304,16 +308,16 @@ func (s *Server) switchModelLocked(ctx context.Context, ref string) error {
 
 // build returns the replacement controller for a model switch, using the
 // injected builder in tests and boot.Build in production.
-func (s *Server) build(ctx context.Context, ref string) (*control.Controller, error) {
+func (s *Server) build(ctx context.Context, ref string) (*control.Controller, *boot.BuildResult, error) {
 	if s.buildController != nil {
-		return s.buildController(ctx, ref)
+		ctrl, err := s.buildController(ctx, ref)
+		return ctrl, nil, err
 	}
 	res, err := boot.BuildRuntime(ctx, s.rebuildOptions(s.ctl(), ref))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	s.lastBuild = res
-	return res.Controller, nil
+	return res.Controller, res, nil
 }
 
 // reloadExtensions fail-atomically rebuilds the active controller generation
@@ -337,7 +341,7 @@ func (s *Server) reloadExtensions(ctx context.Context) error {
 	}
 
 	ref := currentModelRef(cur)
-	newCtrl, err := s.rebuildWith(ctx, cur, ref, s.reloadOptions(cur, ref), true)
+	newCtrl, built, err := s.rebuildWith(ctx, cur, ref, s.reloadOptions(cur, ref))
 	if err != nil {
 		return fmt.Errorf("reload extensions: %w", err)
 	}
@@ -378,28 +382,27 @@ func (s *Server) reloadExtensions(ctx context.Context) error {
 	}
 	s.ctrl = newCtrl
 	s.mu.Unlock()
+	if built != nil {
+		s.lastBuild = built
+	}
 	s.refreshProviderSetup(currentModelRef(newCtrl))
 
 	cur.Close()
 	return nil
 }
 
-// rebuildWith runs one rebuild. adopt records the new generation as the base
-// for later reuse: a reload must, because it replaced the sidecars and the old
-// manager is about to be closed, and reusing a closed one later would serve a
-// generation that no longer exists.
-func (s *Server) rebuildWith(ctx context.Context, old *control.Controller, ref string, opts boot.Options, adopt bool) (*control.Controller, error) {
+// rebuildWith returns the unpublished build result so the caller only adopts
+// it after the controller swap succeeds.
+func (s *Server) rebuildWith(ctx context.Context, old *control.Controller, ref string, opts boot.Options) (*control.Controller, *boot.BuildResult, error) {
 	if s.rebuildController != nil {
-		return s.rebuildController(ctx, old, ref)
+		ctrl, err := s.rebuildController(ctx, old, ref)
+		return ctrl, nil, err
 	}
 	res, err := boot.Rebuild(ctx, old, opts)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if adopt {
-		s.lastBuild = res
-	}
-	return res.Controller, nil
+	return res.Controller, res, nil
 }
 
 // switchEffort persists a new reasoning-effort level for the active provider and
@@ -512,6 +515,7 @@ func (s *Server) routes() http.Handler {
 	s.registerAppearanceRoutes(mux)
 	s.registerCompactionRatioRoutes(mux)
 	s.registerScheduleRoutes(mux)
+	s.registerBrowserRoutes(mux)
 	s.registerSurfaceRoutes(mux)
 	s.registerInboxRoutes(mux)
 	s.registerProviderRoutes(mux)
@@ -830,9 +834,10 @@ type historyToolCall struct {
 }
 
 type historyMessage struct {
-	Role      string `json:"role"`
-	Content   string `json:"content"`
-	Reasoning string `json:"reasoning,omitempty"`
+	Role           string `json:"role"`
+	Content        string `json:"content"`
+	Reasoning      string `json:"reasoning,omitempty"`
+	CheckpointTurn *int   `json:"checkpointTurn,omitempty"`
 	// Images is how many attachments the turn carried, not the attachments
 	// themselves: a turn that was only an image has no text to rebuild from,
 	// and a reader that sees zero of both drops it as host chrome.
@@ -847,8 +852,12 @@ type historyMessage struct {
 }
 
 func historyMessages(msgs []provider.Message) []historyMessage {
+	return historyMessagesWithCheckpointTurns(msgs, nil)
+}
+
+func historyMessagesWithCheckpointTurns(msgs []provider.Message, turns map[int]int) []historyMessage {
 	out := make([]historyMessage, 0, len(msgs))
-	for _, m := range msgs {
+	for messageIndex, m := range msgs {
 		// Steer messages are surfaced as a notice, not a user message.
 		if m.Role == provider.RoleUser {
 			if steerText, isSteer := agent.SteerText(m.Content); isSteer {
@@ -858,6 +867,9 @@ func historyMessages(msgs []provider.Message) []historyMessage {
 		}
 		hm := historyMessage{Role: string(m.Role), Content: m.Content}
 		if m.Role == provider.RoleUser {
+			if turn, ok := turns[messageIndex]; ok {
+				hm.CheckpointTurn = &turn
+			}
 			// Content is what the model saw, and one @-reference expands into a
 			// whole file. A reopened session has to show what was typed.
 			hm.Content = agent.UserMessageText(m)
@@ -888,7 +900,7 @@ func historyMessages(msgs []provider.Message) []historyMessage {
 // if the client sends If-None-Match with the current ETag, the server returns
 // 304 Not Modified with no body, saving bandwidth on reconnects.
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {
-	writeJSONCached(w, r, historyMessages(s.ctl().History()))
+	writeJSONCached(w, r, historyMessagesWithCheckpointTurns(s.ctl().History(), s.ctl().CheckpointTurnsByMessageIndex()))
 }
 
 // context returns the prompt-vs-window gauge numbers. Supports ETag caching

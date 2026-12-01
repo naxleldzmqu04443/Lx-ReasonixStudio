@@ -4,10 +4,16 @@ const ARG_KEYS = ["command", "path", "file_path", "pattern", "query", "url", "de
 // 96-character summary cut. The truncation in shortArgs happens in the data
 // layer (the DOM never holds the tail), so an expand interaction must re-read
 // the raw JSON here rather than try to un-truncate the summary.
-export function argValue(raw: string): string {
+export function argValue(raw: string, toolName = ""): string {
   if (!raw) return "";
   try {
     const v = JSON.parse(raw);
+    if (toolName.startsWith("browser_") && v && typeof v === "object") {
+      // Browser calls are mostly enums, booleans and ordered step objects, so
+      // none of ARG_KEYS describes what actually happened. Keep the compact
+      // JSON visible and expandable just like a shell card keeps its command.
+      return JSON.stringify(v);
+    }
     for (const k of ARG_KEYS) {
       if (typeof v[k] === "string" && v[k]) return v[k].replace(/\s+/g, " ");
     }
@@ -22,8 +28,8 @@ export function argValue(raw: string): string {
   }
 }
 
-export function shortArgs(raw: string) {
-  return argValue(raw).slice(0, 96);
+export function shortArgs(raw: string, toolName = "") {
+  return argValue(raw, toolName).slice(0, 96);
 }
 
 // GOAL_STATUS is the vocabulary update_goal is allowed to report, and each entry

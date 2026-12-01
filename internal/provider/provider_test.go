@@ -243,7 +243,7 @@ func TestProjectionMessagesKeepsExecutionThatModelMessagesStrips(t *testing.T) {
 		{Role: RoleUser, Content: "task"},
 		{Role: RoleTool, ToolCallID: "c1", Name: "bash", Content: "=== RUN\n--- FAIL: TestX",
 			RawContent: "the whole log", ToolExecution: &ToolExecution{ExitCode: &exit},
-			ImageArtifactPath: ".reasonix/attachments/view-image.png"},
+			ImageArtifactPath: ".reasonix/attachments/view-image.png", ToolResultStatus: ToolResultStatusContextUnavailable},
 		{Role: RoleTool, ToolCallID: "local", Name: "x", Content: "display only", LocalOnly: true},
 	}
 
@@ -257,6 +257,9 @@ func TestProjectionMessagesKeepsExecutionThatModelMessagesStrips(t *testing.T) {
 	if proj[1].ImageArtifactPath == "" {
 		t.Fatal("projection dropped durable image preview metadata")
 	}
+	if proj[1].ToolResultStatus != ToolResultStatusContextUnavailable {
+		t.Fatal("projection dropped the structured tool result status")
+	}
 	if proj[1].RawContent != "" {
 		t.Fatalf("projection kept unbounded raw content: %+v", proj[1])
 	}
@@ -268,6 +271,9 @@ func TestProjectionMessagesKeepsExecutionThatModelMessagesStrips(t *testing.T) {
 		}
 		if m.ImageArtifactPath != "" {
 			t.Fatalf("local image path reached the wire at index %d: %+v", i, m)
+		}
+		if m.ToolResultStatus != "" {
+			t.Fatalf("local tool result status reached the wire at index %d: %+v", i, m)
 		}
 	}
 	if stored[1].ToolExecution == nil {

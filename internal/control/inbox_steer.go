@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"reasonix/internal/agent"
 	"reasonix/internal/sessioninbox"
 )
 
@@ -51,7 +52,7 @@ func (c *Controller) TrySteerInboxItem(id string) (sessioninbox.InboxReceipt, er
 	if err != nil {
 		return sessioninbox.InboxReceipt{}, err
 	}
-	meta, env, err := c.readSteerCandidate(st, id)
+	meta, _, err := c.readSteerCandidate(st, id)
 	if err != nil {
 		return sessioninbox.InboxReceipt{}, err
 	}
@@ -71,9 +72,6 @@ func (c *Controller) TrySteerInboxItem(id string) (sessioninbox.InboxReceipt, er
 		return sessioninbox.InboxReceipt{}, sessioninbox.ErrInvalidState
 	}
 	snapshot := st.Snapshot()
-	if snapshot.Paused {
-		return sessioninbox.InboxReceipt{}, sessioninbox.ErrPaused
-	}
 	if meta.State == sessioninbox.StateUncertain {
 		if err := st.SetState(id, sessioninbox.StateQueued, ""); err != nil {
 			return sessioninbox.InboxReceipt{}, err
@@ -94,42 +92,40 @@ func (c *Controller) TrySteerInboxItem(id string) (sessioninbox.InboxReceipt, er
 	// Capture only the store pointer + item id. Load body from disk at consume.
 	storeRef := st
 	itemID := id
-	loader := func() (string, error) {
+	loader := func() (agent.SteerPayload, error) {
 		_, env, err := storeRef.ReadItem(itemID)
 		if err != nil {
-			return "", err
+			return agent.SteerPayload{}, err
 		}
 		text := strings.TrimSpace(env.SubmitText)
 		if text == "" {
 			text = strings.TrimSpace(env.DisplayText)
 		}
 		if text == "" {
-			return "", fmt.Errorf("inbox item %s has empty body", itemID)
+			return agent.SteerPayload{}, fmt.Errorf("inbox item %s has empty body", itemID)
 		}
 		materialized, images, block, materializeErr := applyInboxReferences(env)
 		if materializeErr != nil {
-			return "", materializeErr
+			return agent.SteerPayload{}, materializeErr
 		}
 		if block != "" {
-			return "", fmt.Errorf("frozen reference unavailable: %s", block)
+			return agent.SteerPayload{}, fmt.Errorf("frozen reference unavailable: %s", block)
 		}
-		if len(images) > 0 {
-			return "", fmt.Errorf("image guidance requires a follow-up turn")
-		}
-		return firstNonEmptyStr(materialized, text), nil
+		return agent.SteerPayload{
+			Text:   firstNonEmptyStr(materialized, text),
+			Images: images,
+		}, nil
 	}
 	// Persist the admission boundary before exposing the loader to the agent.
 	// Holding c.mu for the short in-memory enqueue serializes active tracking
 	// with finishGuardedTurn, so TurnDone cannot overtake an accepted steer.
 	c.inbox.trackAdmission(id)
 	defer c.inbox.untrackAdmission(id)
-	if len(env.FrozenImages) == 0 {
-		if err := st.SetState(id, sessioninbox.StateSteerAccepted, ""); err != nil {
-			return sessioninbox.InboxReceipt{}, err
-		}
+	if err := st.SetState(id, sessioninbox.StateSteerAccepted, ""); err != nil {
+		return sessioninbox.InboxReceipt{}, err
 	}
 	c.mu.Lock()
-	accepted := !c.closed && !c.rotating && c.running && c.executor != nil && len(env.FrozenImages) == 0 && c.executor.SteerItem(id, loader)
+	accepted := !c.closed && !c.rotating && c.running && c.executor != nil && c.executor.SteerItem(id, loader)
 	if accepted {
 		c.inbox.mu.Lock()
 		c.inbox.trackActive(id)
@@ -146,11 +142,9 @@ func (c *Controller) TrySteerInboxItem(id string) (sessioninbox.InboxReceipt, er
 		}, nil
 	}
 	// Rejected: keep as follow-up.
-	if len(env.FrozenImages) == 0 {
-		if err := st.SetState(id, sessioninbox.StateQueued, ""); err != nil {
-			_ = st.ForcePause(true, 1)
-			return sessioninbox.InboxReceipt{}, err
-		}
+	if err := st.SetState(id, sessioninbox.StateQueued, ""); err != nil {
+		_ = st.ForcePause(true, 1)
+		return sessioninbox.InboxReceipt{}, err
 	}
 	if err := st.ConvertIntent(id, sessioninbox.IntentFollowup); err != nil {
 		return sessioninbox.InboxReceipt{}, err

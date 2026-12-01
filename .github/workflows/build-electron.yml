@@ -1,0 +1,141 @@
+name: Build Studio (Electron)
+
+# This fork's Electron release line. Deliberately self-contained: no Apple
+# signing, no minisign key, no R2 mirror and no upstream repository gate — those
+# belong to the archived line. Every artifact is unsigned, so macOS users open
+# the bundle with right-click -> Open and Windows shows a SmartScreen prompt.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['studio-v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-electron-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build (${{ matrix.label }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: windows-x64
+            runner: windows-latest
+            goos: windows
+            goarch: amd64
+            bin: win-x64
+            script: dist:win
+          - label: linux-x64
+            runner: ubuntu-22.04
+            goos: linux
+            goarch: amd64
+            bin: linux-x64
+            script: dist:linux
+          - label: mac-arm64
+            runner: macos-14
+            goos: darwin
+            goarch: arm64
+            bin: mac-arm64
+            script: dist:mac
+          - label: mac-x64
+            runner: macos-13
+            goos: darwin
+            goarch: amd64
+            bin: mac-x64
+            script: dist:mac
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: pnpm
+          cache-dependency-path: |
+            desktop/frontend-next/pnpm-lock.yaml
+            desktop/electron/pnpm-lock.yaml
+
+      # The .deb needs fakeroot and the AppImage needs libarchive-tools; neither
+      # is guaranteed on a fresh runner image.
+      - name: Linux packaging deps
+        if: matrix.goos == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot libarchive-tools
+
+      - name: Frontend
+        run: |
+          pnpm --dir desktop/frontend-next install --frozen-lockfile
+          pnpm --dir desktop/frontend-next build
+
+      # The sidecar must live at bin/<os>-<arch> because package.json copies it
+      # from bin/${os}-${arch}, and main.cjs looks for <platform>-<arch> next to
+      # the packaged binary. CGO is off, so every target cross-compiles here.
+      - name: Go sidecar
+        shell: bash
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          mkdir -p "desktop/electron/bin/${{ matrix.bin }}"
+          ext=""
+          if [ "$GOOS" = "windows" ]; then ext=".exe"; fi
+          (cd desktop; CGO_ENABLED=0 go build -tags desktop -ldflags "-s -w" \
+            -o "electron/bin/${{ matrix.bin }}/reasonix-electron-host$ext" ./electron-host)
+
+      - name: Package
+        run: |
+          pnpm --dir desktop/electron install
+          pnpm --dir desktop/electron ${{ matrix.script }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-${{ matrix.label }}
+          path: |
+            desktop/electron/dist/*.exe
+            desktop/electron/dist/*.deb
+            desktop/electron/dist/*.AppImage
+            desktop/electron/dist/*.dmg
+            desktop/electron/dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      # Unsigned on purpose: this line has no Apple certificate and no Authenticode
+      # key, so the release says so instead of failing a signing gate it cannot pass.
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -la artifacts
+          if gh release view "$TAG" >$null 2>&1; then
+            gh release upload "$TAG" artifacts/* --clobber
+          else
+            gh release create "$TAG" artifacts/* \
+              --title "Reasonix Studio ${TAG#studio-v}" \
+              --generate-notes
+          fi

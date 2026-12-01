@@ -102,10 +102,12 @@ func (*SubmitPlanTool) ProviderVisible(ctx context.Context) bool {
 
 func (*SubmitPlanTool) Unavailable(ctx context.Context) string {
 	if !planmode.Active(ctx) {
-		return "blocked: submit_plan is only available in Plan mode"
+		return planmode.InactiveToolReminder
 	}
 	return "blocked: no planning turn is accepting submissions"
 }
+
+func (*SubmitPlanTool) AdvisoryUnavailable(ctx context.Context) bool { return !planmode.Active(ctx) }
 
 func (*SubmitPlanTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
 	if !planmode.Active(ctx) {

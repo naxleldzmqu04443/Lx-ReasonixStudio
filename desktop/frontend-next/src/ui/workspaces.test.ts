@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draftRuntimesForWorkspace, nextSessionLimit, removeHint, sessionTime, sessionTipPosition } from "./Workspaces";
+import { draftRuntimesForWorkspace, nextSessionLimit, removeHint, sessionTime, sessionTipPosition, syncSearchTreeState } from "./Workspaces";
 
 describe("removeHint", () => {
   it("says only what is true when nothing is open", () => {
@@ -39,6 +39,31 @@ describe("draft workspace sessions", () => {
     const foreign = { ...draft, id: "foreign", root: "C:\\other" };
     const sessions = [{ path: "one.jsonl", name: "one", runtimeId: "draft" }];
     expect(draftRuntimesForWorkspace("C:\\work", [draft, persisted, foreign], sessions)).toEqual([]);
+  });
+});
+
+describe("search result session state", () => {
+  it("updates a clicked result from the live tree without adding unrelated sessions", () => {
+    const results = [{
+      root: "C:\\work",
+      name: "work",
+      sessions: [{ path: "one.jsonl", name: "one" }],
+    }];
+    const current = [{
+      root: "C:\\work",
+      name: "work",
+      open: true,
+      sessions: [
+        { path: "one.jsonl", name: "one", runtimeId: "runtime-1" },
+        { path: "unrelated.jsonl", name: "unrelated" },
+      ],
+    }];
+
+    expect(syncSearchTreeState(results, current)).toEqual([{
+      ...results[0],
+      open: true,
+      sessions: [{ path: "one.jsonl", name: "one", runtimeId: "runtime-1", copies: undefined }],
+    }]);
   });
 });
 

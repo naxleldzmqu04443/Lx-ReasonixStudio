@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"reasonix/internal/boot"
+	"reasonix/internal/browser"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/extension"
@@ -19,16 +20,19 @@ func TestReloadDoesNotReuseTheGenerationItWasAskedToReplace(t *testing.T) {
 	ctrl := control.New(control.Options{Sink: bc})
 	s := New(ctrl, bc, config.ServeConfig{})
 	owner := extension.NewRuntimeOwner()
+	browserSession := browser.NewSession(browser.Config{Scope: "pane-1"})
+	defer browserSession.Close()
 	s.lastBuild = &boot.BuildResult{
-		Owner:    owner,
-		Assembly: &boot.ReusedAssembly{SystemPrompt: "served"},
-		Plan:     &extension.RuntimePlan{},
-		Snapshot: &extension.RuntimeSnapshot{},
+		Owner: owner, Browser: browserSession,
+		Assembly: &boot.ReusedAssembly{SystemPrompt: "served"}, Plan: &extension.RuntimePlan{}, Snapshot: &extension.RuntimeSnapshot{},
 	}
 
 	sw := s.rebuildOptions(ctrl, "m")
 	if sw.ReuseAssembly == nil || sw.PreviousPlan == nil || sw.PreviousSnapshot == nil {
 		t.Fatalf("a switch must reuse the serving generation, got %+v", sw.RuntimeReload)
+	}
+	if sw.BrowserSession != browserSession {
+		t.Fatal("model switch did not carry the open browser session")
 	}
 
 	rl := s.reloadOptions(ctrl, "m")
@@ -43,6 +47,9 @@ func TestReloadDoesNotReuseTheGenerationItWasAskedToReplace(t *testing.T) {
 	}
 	if rl.Generation != 0 {
 		t.Errorf("reload pinned generation %d; a replacement starts its own", rl.Generation)
+	}
+	if rl.BrowserSession != browserSession {
+		t.Fatal("extension reload did not carry the open browser session")
 	}
 	// The owner is the session lineage, not the extension state: dropping it
 	// would strand the previous generation instead of draining it.

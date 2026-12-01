@@ -702,12 +702,18 @@ func trimLeadingSteerWrapper(content string) (string, bool) {
 	return content, false
 }
 
+// SteerPayload is user guidance materialized when a mid-turn steer is consumed.
+type SteerPayload struct {
+	Text   string
+	Images []string
+}
+
 // steerEntry is one mid-turn guidance admission. host marks the ones the
 // runtime queued for itself, which the model must not read as the user
 // speaking.
 type steerEntry struct {
 	itemID string
-	load   func() (string, error)
+	load   func() (SteerPayload, error)
 	// text is a fallback when load is nil (legacy Steer(string) path).
 	text string
 	host bool
@@ -720,18 +726,23 @@ type steerEntry struct {
 // controller observing running=false would sit in the queue unconsumed and
 // unpersisted — invisible to both the model and history.
 func (a *Agent) Steer(text string) bool {
-	return a.SteerItem("", func() (string, error) { return text, nil })
+	return a.SteerItem("", func() (SteerPayload, error) {
+		return SteerPayload{Text: text}, nil
+	})
 }
 
 // SteerHostNotice queues runtime-authored guidance on the same path as Steer,
 // attributed to the host instead of the user.
 func (a *Agent) SteerHostNotice(text string) bool {
-	return a.queueSteer(steerEntry{load: func() (string, error) { return text, nil }, host: true})
+	return a.queueSteer(steerEntry{
+		load: func() (SteerPayload, error) { return SteerPayload{Text: text}, nil },
+		host: true,
+	})
 }
 
 // SteerItem queues durable-inbox guidance identified by itemID. load is called
 // only when the entry is consumed so the agent does not retain every body.
-func (a *Agent) SteerItem(itemID string, load func() (string, error)) bool {
+func (a *Agent) SteerItem(itemID string, load func() (SteerPayload, error)) bool {
 	return a.queueSteer(steerEntry{itemID: itemID, load: load})
 }
 
@@ -766,23 +777,23 @@ func (a *Agent) SetSink(sink event.Sink) {
 	a.svc.sink = sink
 }
 
-func (a *Agent) consumeSteer() (text, itemID string, host, ok bool) {
+func (a *Agent) consumeSteer() (payload SteerPayload, itemID string, host, ok bool) {
 	a.steerMu.Lock()
 	defer a.steerMu.Unlock()
 	if len(a.steerQueue) == 0 {
-		return "", "", false, false
+		return SteerPayload{}, "", false, false
 	}
 	e := a.steerQueue[0]
 	a.steerQueue = a.steerQueue[1:]
 	a.steerConsumed = len(a.steerQueue) == 0
 	if e.load != nil {
-		t, err := e.load()
+		payload, err := e.load()
 		if err != nil {
-			return "", e.itemID, e.host, false
+			return SteerPayload{}, e.itemID, e.host, false
 		}
-		return t, e.itemID, e.host, true
+		return payload, e.itemID, e.host, true
 	}
-	return e.text, e.itemID, e.host, true
+	return SteerPayload{Text: e.text}, e.itemID, e.host, true
 }
 
 // closeSteerIntakeIfIdle atomically closes the normal-completion race between
@@ -799,11 +810,9 @@ func (a *Agent) closeSteerIntakeIfIdle() bool {
 	return true
 }
 
-// flushSteerQueue ends the turn's steer intake. Guidance that arrived too late
-// to be consumed is persisted for transcript visibility but marked local-only:
-// replaying it to the model on the next unrelated user turn can execute a stale
-// historical task (#7045). An explicit warning keeps the transcript honest
-// without presenting the text as successfully applied guidance (#6238).
+// flushSteerQueue ends the turn's steer intake. Durable guidance is handed back
+// to the inbox for immediate follow-up delivery; legacy in-memory guidance keeps
+// the local-only warning because no durable queue owns it.
 func (a *Agent) flushSteerQueue() {
 	a.steerMu.Lock()
 	pending := a.steerQueue
@@ -816,11 +825,15 @@ func (a *Agent) flushSteerQueue() {
 	for _, e := range pending {
 		text := e.text
 		if e.load != nil {
-			if t, err := e.load(); err == nil {
-				text = t
+			if payload, err := e.load(); err == nil {
+				text = payload.Text
 			}
 		}
-		a.RecordUnappliedSteer(text, e.itemID)
+		if e.itemID != "" {
+			a.svc.sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelInfo, Code: event.NoticeCodeDeferredSteer, Text: text, ItemID: e.itemID})
+			continue
+		}
+		a.RecordUnappliedSteer(text)
 	}
 }
 
@@ -1558,7 +1571,7 @@ func successfulToolCallIDs(msgs []provider.Message) map[string]bool {
 		if msg.Role != provider.RoleTool || msg.ToolCallID == "" {
 			continue
 		}
-		if !toolResultFailed(msg.Content) {
+		if msg.ToolResultStatus == "" && !toolResultFailed(msg.Content) {
 			successful[msg.ToolCallID] = true
 		}
 	}

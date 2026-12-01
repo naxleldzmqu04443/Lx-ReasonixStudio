@@ -46,8 +46,8 @@ func readCompactionRatio(t *testing.T, handler http.Handler) compactionRatioView
 func TestCompactionRatioPersistsValidValue(t *testing.T) {
 	t.Setenv("REASONIX_HOME", t.TempDir())
 	handler := New(&appearanceCtl{}, NewBroadcaster(), config.ServeConfig{}).Handler()
-	if got := readCompactionRatio(t, handler); got.Ratio != 0.85 || got.DefaultRatio != 0.85 {
-		t.Fatalf("default ratio = %+v, want 0.85", got)
+	if got := readCompactionRatio(t, handler); got.Ratio != 0.28 || got.DefaultRatio != 0.28 {
+		t.Fatalf("default ratio = %+v, want 0.28", got)
 	}
 	rec := compactionRatioRequest(t, handler, http.MethodPost, map[string]any{"ratio": 0.42})
 	if rec.Code != http.StatusOK {
@@ -74,7 +74,7 @@ func TestCompactionRatioRejectsInvalidValueWithoutOverwriting(t *testing.T) {
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("save invalid ratio %v = %d", ratio, rec.Code)
 			}
-			if got := readCompactionRatio(t, handler).Ratio; got != 0.85 {
+			if got := readCompactionRatio(t, handler).Ratio; got != 0.28 {
 				t.Fatalf("invalid ratio %v overwrote stored value with %v", ratio, got)
 			}
 		})

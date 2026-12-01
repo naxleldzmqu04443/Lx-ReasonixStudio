@@ -17,17 +17,18 @@ import (
 // form the model sees; rawOutput is the full original when truncation applied
 // (empty when identical so we avoid double storage). images ride outside text.
 type toolOutcome struct {
-	output       string
-	rawOutput    string // full original when different from output
-	images       []string
-	artifactPath string // stable local preview metadata; never model-visible
-	blocked      bool
-	errMsg       string
-	bound        event.OutputBound
-	truncMsg     string
-	resolved     bool
-	resolvedName string
-	capabilityID string
+	output             string
+	rawOutput          string // full original when different from output
+	images             []string
+	artifactPath       string // stable local preview metadata; never model-visible
+	blocked            bool
+	contextUnavailable bool
+	errMsg             string
+	bound              event.OutputBound
+	truncMsg           string
+	resolved           bool
+	resolvedName       string
+	capabilityID       string
 	// resolvedProfile is the delegation behind a proxy call: the model only
 	// ever sees use_capability, so without this a dispatched sub-agent reaches
 	// the frontend anonymous.

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/internal/boot"
+	"reasonix/internal/browser"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 )
@@ -53,6 +55,12 @@ func TestWorkspaceSwitchRebuildsAtNewRoot(t *testing.T) {
 	var gotDir string
 
 	s := New(old, NewBroadcaster(), config.ServeConfig{})
+	browserPool := &browser.Pool{}
+	s.AdoptRuntime(&boot.BuildResult{
+		Controller:   old,
+		BrowserPool:  browserPool,
+		BrowserScope: "r7",
+	})
 	s.AllowWorkspaceSwitch()
 	s.buildWorkspaceController = func(_ context.Context, d, _ string) (*control.Controller, error) {
 		gotDir = d
@@ -90,6 +98,13 @@ func TestWorkspaceSwitchRebuildsAtNewRoot(t *testing.T) {
 	}
 	if s.Controller() != control.SessionAPI(replacement) {
 		t.Error("the server kept serving the outgoing controller")
+	}
+	if s.lastBuild == nil || s.lastBuild.Controller != replacement {
+		t.Fatal("the workspace switch did not publish its runtime build")
+	}
+	if s.lastBuild.BrowserPool != browserPool || s.lastBuild.BrowserScope != "r7" {
+		t.Fatalf("browser binding after workspace switch = (%p, %q), want (%p, %q)",
+			s.lastBuild.BrowserPool, s.lastBuild.BrowserScope, browserPool, "r7")
 	}
 }
 

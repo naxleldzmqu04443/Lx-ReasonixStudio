@@ -178,6 +178,90 @@ func (p *inboxSteerProvider) Stream(ctx context.Context, req provider.Request) (
 	return ch, nil
 }
 
+func TestTrySteerWithImageIgnoresPausedInboxDuringActiveTurn(t *testing.T) {
+	dir := t.TempDir()
+	workspace := filepath.Join(dir, "workspace")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeVisionTestConfig(t, workspace)
+	imagePath := filepath.Join(workspace, "steer.png")
+	if err := os.WriteFile(imagePath, mustBase64(t, tinyPNG), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prov := &inboxSteerProvider{started: make(chan struct{}), release: make(chan struct{})}
+	sess := agent.NewSession("sys")
+	exec := agent.New(prov, tool.NewRegistry(), sess, agent.Options{}, event.Discard)
+	sink, done, _ := collectSink()
+	c := New(Options{
+		Runner:        exec,
+		Executor:      exec,
+		Sink:          sink,
+		SessionDir:    dir,
+		SessionPath:   filepath.Join(dir, "s.jsonl"),
+		WorkspaceRoot: workspace,
+		ModelRef:      "custom/vision-pro",
+	})
+	defer c.autosaveWG.Wait()
+	defer func() {
+		select {
+		case <-prov.release:
+		default:
+			close(prov.release)
+		}
+	}()
+
+	c.Submit("initial turn")
+	select {
+	case <-prov.started:
+	case <-time.After(time.Second):
+		t.Fatal("initial provider turn did not start")
+	}
+	if err := c.SetInboxPaused(true); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := c.EnqueueInbox(InboxRequest{
+		Intent: sessioninbox.IntentSteer,
+		Submit: "apply while paused @steer.png",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, env, err := c.ReadInboxItem(rec.ItemID)
+	if err != nil || len(env.FrozenImages) != 1 {
+		t.Fatalf("frozen image steer = %+v err=%v", env, err)
+	}
+	frozen := env.FrozenImages[0]
+	receipt, err := c.TrySteerInboxItem(rec.ItemID)
+	if err != nil {
+		t.Fatalf("image steer must ignore paused inbox: %v", err)
+	}
+	if receipt.Disposition != sessioninbox.DispositionSteerAccepted {
+		t.Fatalf("image steer disposition = %q, want accepted", receipt.Disposition)
+	}
+
+	close(prov.release)
+	waitForDoneWithin(t, done, 10*time.Second)
+	if items := c.InboxSnapshot().Items; len(items) != 0 {
+		t.Fatalf("accepted image steer was not acknowledged: %+v", items)
+	}
+	if len(prov.requests) != 2 {
+		t.Fatalf("provider requests = %d, want 2", len(prov.requests))
+	}
+	messages := prov.requests[1].Messages
+	var received bool
+	for _, message := range messages {
+		if strings.Contains(message.Content, "apply while paused") &&
+			len(message.Images) == 1 && message.Images[0] == frozen {
+			received = true
+			break
+		}
+	}
+	if !received {
+		t.Fatalf("provider did not receive the frozen image steer: %+v", messages)
+	}
+}
+
 func TestThirtySteersApplyAndAckExactlyOnce(t *testing.T) {
 	dir := t.TempDir()
 	prov := &inboxSteerProvider{started: make(chan struct{}), release: make(chan struct{})}
@@ -223,8 +307,8 @@ func TestThirtySteersApplyAndAckExactlyOnce(t *testing.T) {
 	if items := c.InboxSnapshot().Items; len(items) != 0 {
 		t.Fatalf("accepted steers were not all acknowledged: %+v", items)
 	}
-	if got := len(prov.requests); got != steerCount+1 {
-		t.Fatalf("provider requests = %d, want %d", got, steerCount+1)
+	if got := len(prov.requests); got != 2 {
+		t.Fatalf("provider requests = %d, want 2", got)
 	}
 	messages := sess.Snapshot()
 	for i := range steerCount {

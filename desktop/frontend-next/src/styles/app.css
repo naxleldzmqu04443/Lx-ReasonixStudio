@@ -85,24 +85,24 @@
   }
   /* Inside the shell this row *is* the title bar, so it has to be the drag
      handle. Every control on it opts back out, or the menus stop opening. */
-  [data-shell="wails"] .chrome { --wails-draggable: drag }
-  [data-shell="wails"] .chrome button,
-  [data-shell="wails"] .chrome .picker,
-  [data-shell="wails"] .chrome .themer { --wails-draggable: no-drag }
+  :is([data-shell="wails"], [data-shell="electron"]) .chrome { --wails-draggable: drag; -webkit-app-region: drag }
+  :is([data-shell="wails"], [data-shell="electron"]) .chrome button,
+  :is([data-shell="wails"], [data-shell="electron"]) .chrome .picker,
+  :is([data-shell="wails"], [data-shell="electron"]) .chrome .themer { --wails-draggable: no-drag; -webkit-app-region: no-drag }
   /* macOS floats its lights over the corner at a y AppKit owns — measured centre
      25.5px, which is the platform's own unified-toolbar metric. The row matches
      that height rather than the spec's 39px, or the lights sit 6px below the
      wordmark they are meant to line up with. The third light ends at 72px, so
      78 cleared them by six — technically clear, and close enough to read as
      part of the same group. 96 puts a gap there that looks deliberate. */
-  [data-shell="wails"][data-platform="darwin"] .chrome { height: 51px; padding-left: 96px; position: relative }
+  :is([data-shell="wails"], [data-shell="electron"])[data-platform="darwin"] .chrome { height: 51px; padding-left: 96px; position: relative }
   /* Absolute inside that reserved 78px, so the swap is opacity alone and the
      breadcrumb after it never moves. */
-  [data-shell="wails"][data-platform="darwin"] .brand {
+  :is([data-shell="wails"], [data-shell="electron"])[data-platform="darwin"] .brand {
     position: absolute; left: 12px; top: 50%; margin: -9px 0 0;
     opacity: 0; transition: opacity .22s var(--ease-out);
   }
-  [data-shell="wails"][data-platform="darwin"][data-focused="no"] .brand { opacity: 1 }
+  :is([data-shell="wails"], [data-shell="electron"])[data-platform="darwin"][data-focused="no"] .brand { opacity: 1 }
   /* Windows puts its controls on the other end, hard against the corner, and
      they are the only ones here that are not the app's own affordances. */
   .winctl { display: flex; margin-left: 6px; margin-right: -12px; align-self: stretch }
@@ -673,6 +673,38 @@
   }
   .rail-hd { display: flex; align-items: center; gap: 8px; padding: 14px 13px 7px; flex: none }
   .rail-hd .lbl, .side-hd .lbl { flex: 1 }
+  .searchws {
+    flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0;
+    border: 0; border-radius: var(--r-xs); background: transparent; color: var(--faint); cursor: pointer;
+  }
+  .searchws svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.45; stroke-linecap: round }
+  .searchws:hover, .searchws[data-on] { background: var(--overlay); color: var(--text) }
+  .searchws:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px }
+  .wssearch { flex: none; display: grid; gap: 6px; padding: 1px 10px 9px }
+  .wssearch-box {
+    display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 6px;
+    border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--raised); color: var(--ghost);
+  }
+  .wssearch-box:focus-within { border-color: var(--faint); box-shadow: 0 0 0 1px var(--focus) }
+  .wssearch-box[data-busy] { border-color: color-mix(in srgb, var(--net) 45%, var(--border)) }
+  .wssearch-box > svg { flex: none; width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.45; stroke-linecap: round }
+  .wssearch-box input {
+    flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text);
+    font: var(--w-reg) var(--font-small-plus) var(--ui);
+  }
+  .wssearch-box > button {
+    flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--r-xs);
+    background: transparent; color: var(--ghost); font: 15px/18px var(--ui); cursor: pointer;
+  }
+  .wssearch-box > button:hover { background: var(--overlay); color: var(--text) }
+  .wssearch-options { display: flex; align-items: center; gap: 12px; min-width: 0; color: var(--ghost); font: var(--w-reg) var(--font-caption-plus) var(--ui) }
+  .wssearch-options label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap }
+  .wssearch-options input { width: 13px; height: 13px; margin: 0; accent-color: var(--accent) }
+  .wssearch-progress { display: grid; gap: 4px; color: var(--muted); font: var(--w-reg) var(--font-caption) var(--mono); font-variant-numeric: tabular-nums }
+  .wssearch-progress > i { display: block; height: 2px; overflow: hidden; border-radius: var(--r-pill); background: var(--overlay) }
+  .wssearch-progress > i > b { display: block; height: 100%; border-radius: inherit; background: var(--net); transition: width .12s ease-out }
+  .wssearch-progress[data-phase="indexing"] > i > b { width: 35%; animation: wssearch-scan 1s ease-in-out infinite alternate }
+  @keyframes wssearch-scan { from { transform: translateX(-100%) } to { transform: translateX(285%) } }
   .side-hd { display: flex; align-items: center; gap: 8px; padding: 14px 14px 2px; flex: none }
   .ws {
     display: block; width: 100%; text-align: left; background: none; border: 0;
@@ -2294,9 +2326,9 @@
   }
   /* 设置是整屏的下一层，顶到窗口边，所以它自己的头也得让开红绿灯、也得能拖动 ——
      和主页顶栏用同一组数字，两个界面才对得上。 */
-  [data-shell="wails"] .prefs-hd { --wails-draggable: drag }
-  [data-shell="wails"] .prefs-hd button { --wails-draggable: no-drag }
-  [data-shell="wails"][data-platform="darwin"] .prefs-hd { height: 51px; padding-left: 78px }
+  :is([data-shell="wails"], [data-shell="electron"]) .prefs-hd { --wails-draggable: drag; -webkit-app-region: drag }
+  :is([data-shell="wails"], [data-shell="electron"]) .prefs-hd button { --wails-draggable: no-drag; -webkit-app-region: no-drag }
+  :is([data-shell="wails"], [data-shell="electron"])[data-platform="darwin"] .prefs-hd { height: 51px; padding-left: 78px }
   .prefs-hd .ttl { font: var(--w-med) var(--font-compact-plus) var(--ui); color: var(--text) }
   .prefs-hd .esc { margin-left: auto; margin-right: 4px; font: var(--w-reg) var(--font-caption) var(--mono); color: var(--ghost); border: 1px solid var(--border); border-radius: var(--r-xs); padding: 1px 5px }
   .back {
@@ -4654,3 +4686,182 @@
   animation: none !important;
   will-change: auto;
 }
+
+
+/* ── 工作台内置浏览器 ────────────────────────────────────────────────
+   .main 本来就是 relative 的纵向 flex：面板绝对定位贴右，同时让会话区
+   留出等宽边距，看起来就是并列而非叠在会话上。最大化铺满 .main；最小化
+   只在右下角留一枚可恢复的标签，页面本身仍活在后端的同一个会话里。 */
+:root { --browser-w: clamp(320px, 44%, 720px); --browser-safe: 7% }
+.main:has(> .browser-dock[data-mode="dock"]) > .panes { margin-right: clamp(320px, var(--browser-w), calc(100% - var(--browser-safe))) }
+.qtools button[data-on] { background: var(--overlay); color: var(--accent) }
+
+.browser-dock {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 6;
+  display: flex; flex-direction: column; width: clamp(320px, var(--browser-w), calc(100% - var(--browser-safe))); min-width: 0;
+  overflow: visible; border-left: 1px solid var(--border); border-right: 1px solid var(--border);
+  background: var(--surface); box-shadow: -8px 0 24px -18px rgba(0, 0, 0, .45);
+}
+.browser-dock[data-mode="max"] { left: 0; width: auto; z-index: 20; border-left: 0 }
+.app:has(.browser-dock) .side { border-left-color: transparent }
+[data-fold~="side"] .browser-dock { right: 0; width: clamp(320px, var(--browser-w), calc(100% - var(--browser-safe))) }
+[data-fold~="side"] .browser-dock[data-mode="max"] { width: auto }
+
+.browser-resize {
+  position: absolute; top: 0; bottom: 0; left: -10px; z-index: 8;
+  width: 20px; padding: 0; border: 0; background: transparent; color: var(--muted);
+  cursor: col-resize; touch-action: none;
+}
+.browser-resize::before {
+  content: ""; position: absolute; top: 50%; left: 50%; z-index: 0;
+  width: 16px; height: 32px; transform: translate(-50%, -50%);
+  border: 1px solid transparent; border-radius: var(--r-pill); background: var(--surface);
+  transition: background .14s, border-color .14s, box-shadow .18s;
+}
+.browser-resize .knurl {
+  position: absolute; top: 50%; left: 50%; z-index: 1; margin: -1.25px 0 0 -1.25px;
+}
+.browser-resize:hover, .browser-resize:focus-visible, .browser-resize:active { color: var(--text) }
+.browser-resize:hover::before, .browser-resize:focus-visible::before, .browser-resize:active::before {
+  background: var(--raised); border-color: var(--border); box-shadow: 0 2px 9px -4px rgb(0 0 0 / .35);
+}
+.browser-resize:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
+.browser-dock[data-mode="max"] > .browser-resize { display: none }
+
+.browser-tabs {
+  display: flex; align-items: center; gap: 4px; flex: none; height: 34px;
+  padding: 0 6px; border-bottom: 1px solid var(--border); background: var(--surface);
+}
+.browser-tabstrip {
+  display: flex; align-items: center; gap: 3px; flex: 1; min-width: 0;
+  overflow-x: auto; scrollbar-width: none;
+}
+.browser-tabstrip::-webkit-scrollbar { display: none }
+.browser-tab {
+  display: inline-flex; align-items: center; gap: 6px; flex: 0 1 168px; min-width: 0;
+  height: 24px; padding: 0 5px 0 9px; border: 1px solid transparent;
+  border-radius: var(--r-sm); background: transparent; color: var(--muted);
+  font: var(--w-reg) var(--font-small)/1 var(--ui); text-align: left; cursor: pointer;
+}
+.browser-tab span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.browser-tab i {
+  flex: none; width: 15px; height: 15px; border-radius: var(--r-xs);
+  font: var(--w-reg) 14px/15px var(--ui); font-style: normal; text-align: center; color: var(--faint);
+}
+.browser-tab:hover, .browser-tab i:hover { background: var(--overlay); color: var(--text) }
+.browser-tab[data-active] { border-color: var(--border); background: var(--overlay); color: var(--text) }
+.browser-new, .browser-window-actions { display: inline-flex; align-items: center; gap: 2px; flex: none }
+.browser-new, .browser-window-actions button, .browser-nav button {
+  display: grid; place-items: center; width: 24px; height: 24px; flex: none;
+  border: 0; border-radius: var(--r-xs); background: transparent; color: var(--muted);
+  font: var(--w-reg) 15px/1 var(--ui); cursor: pointer; transition: background .14s, color .14s;
+}
+.browser-new:hover, .browser-window-actions button:hover, .browser-nav button:hover:not(:disabled) {
+  background: var(--overlay); color: var(--text);
+}
+.browser-nav button:disabled { opacity: .35; cursor: default }
+.browser-tab:focus-visible, .browser-new:focus-visible, .browser-window-actions button:focus-visible,
+.browser-nav button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px }
+
+.browser-nav {
+  display: flex; align-items: center; gap: 3px; flex: none; height: 34px;
+  padding: 0 6px; border-bottom: 1px solid var(--border);
+}
+.browser-nav form { flex: 1; min-width: 0 }
+.browser-nav input {
+  width: 100%; height: 24px; padding: 0 9px; border: 1px solid var(--border);
+  border-radius: var(--r-pill); background: var(--overlay); color: var(--text);
+  font: var(--w-reg) var(--font-small) var(--mono);
+}
+.browser-nav input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px }
+
+.browser-canvas {
+  position: relative; flex: 1; min-height: 0; overflow: hidden; outline: none;
+  display: flex; align-items: center; justify-content: center; background: var(--float);
+}
+.browser-canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--focus) }
+/* 图片按自身比例缩放，getBoundingClientRect 就是画面真实尺寸，指针坐标
+   才能用 naturalWidth / box.width 精确换算回 CDP 的视口坐标。 */
+.browser-canvas img {
+  display: block; width: auto; height: auto; max-width: 100%; max-height: 100%;
+  user-select: none; cursor: crosshair;
+}
+.browser-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  color: var(--muted); font: var(--w-reg) var(--font-small-plus)/1.6 var(--ui);
+}
+.browser-empty button {
+  padding: 4px 12px; border: 1px solid var(--border); border-radius: var(--r-pill);
+  background: var(--surface); color: var(--text); cursor: pointer;
+}
+.browser-empty button:hover { background: var(--overlay) }
+.browser-popout-placeholder {
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+  color: var(--muted); font: var(--w-reg) var(--font-small-plus)/1.6 var(--ui);
+}
+.browser-popout-placeholder button {
+  min-height: 30px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--r-pill);
+  background: var(--raised); color: var(--text); font: var(--w-med) var(--font-small) var(--ui); cursor: pointer;
+}
+.browser-popout-placeholder button:hover { background: var(--overlay) }
+.browser-popout-placeholder button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+.browser-error {
+  position: absolute; left: 8px; right: 8px; bottom: 8px; max-height: 4.5em; overflow: auto;
+  padding: 5px 9px; border: 1px solid var(--border); border-radius: var(--r-sm);
+  background: var(--float); color: var(--danger, #c0392b);
+  font: var(--w-reg) var(--font-small)/1.5 var(--ui);
+}
+.browser-native-error {
+  flex: none; display: flex; align-items: center; gap: 10px; padding: 5px 9px; border-bottom: 1px solid var(--border);
+  background: var(--float); color: var(--danger, #c0392b);
+  font: var(--w-reg) var(--font-small)/1.5 var(--ui);
+}
+.browser-native-error span { flex: 1; min-width: 0 }
+.browser-native-error button {
+  flex: none; padding: 3px 10px; border: 1px solid currentColor; border-radius: var(--r-sm);
+  background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.browser-native-error button:hover { background: color-mix(in srgb, currentColor 10%, transparent) }
+.browser-native-error button:disabled { opacity: .55; cursor: default }
+.browser-canvas-native { background: var(--float) }
+
+.browser-restore {
+  position: absolute; top: 16px; right: 16px; bottom: auto; z-index: 12;
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px;
+  border: 1px solid var(--border); border-radius: var(--r-pill);
+  background: var(--float); color: var(--text); box-shadow: var(--shadow-float);
+  font: var(--w-med) var(--font-small) var(--ui); cursor: pointer;
+}
+.browser-restore svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4 }
+.browser-restore:hover { background: var(--overlay) }
+.browser-restore:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+
+
+/* ── 浏览器面板图标按钮统一规格 ──────────────────────────────────────
+   全部 24×24 的线性图标，尺寸不再受「+」「—」「□」字形宽度影响；
+   提示泡沿用顶栏那套，避免 WebView2 原生 title 的迟钝。 */
+.browser-icon-btn {
+  position: relative; display: grid; place-items: center; width: 24px; height: 24px; flex: none;
+  padding: 0; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--muted);
+  font: var(--w-reg) 15px/1 var(--ui); cursor: pointer; transition: background .14s, color .14s;
+}
+.browser-icon-btn svg {
+  width: 15px; height: 15px; fill: none; stroke: currentColor;
+  stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round;
+}
+.browser-icon-btn:hover:not(:disabled) { background: var(--overlay); color: var(--text) }
+.browser-icon-btn:disabled { opacity: .35; cursor: default }
+.browser-icon-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px }
+.browser-icon-btn[data-tip]::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: 0; z-index: 30;
+  padding: 4px 9px; white-space: nowrap; background: var(--float);
+  border: 1px solid var(--border); border-radius: var(--r-sm); box-shadow: var(--shadow-float);
+  color: var(--text); font: var(--w-reg) 12px var(--ui);
+  opacity: 0; pointer-events: none; transition: opacity .12s var(--ease-out);
+}
+.browser-icon-btn[data-tip]:hover::after, .browser-icon-btn[data-tip]:focus-visible::after { opacity: 1 }
+.browser-nav .browser-icon-btn[data-tip]::after {
+  top: auto; right: auto; bottom: calc(100% + 6px); left: 0;
+}
+.browser-tabs { position: relative; z-index: 2 }
+.browser-window-actions { gap: 2px }

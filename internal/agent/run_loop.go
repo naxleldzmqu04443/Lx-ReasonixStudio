@@ -258,23 +258,53 @@ func (a *Agent) beginRunTurn(ctx context.Context, input string) (rawInput string
 	return rawInput, state
 }
 
+// drainSteers persists and emits every guidance item that was accepted before
+// this model boundary. Separate messages preserve exact inbox lifecycle events
+// while all of them still ride in one provider request, in FIFO order.
+func (a *Agent) drainSteers() {
+	for {
+		payload, itemID, host, ok := a.consumeSteer()
+		if !ok {
+			if itemID == "" {
+				return
+			}
+			// A failed durable-body load must not hold later guidance behind it.
+			a.RecordUnappliedSteer("(body load failed)", itemID)
+			continue
+		}
+		a.sess.conversation.Add(provider.Message{
+			Role:    provider.RoleUser,
+			Content: a.withTurnPreferences(midTurnSteerMessage(payload.Text, host)),
+			Images:  append([]string(nil), payload.Images...),
+		})
+		a.svc.sink.Emit(event.Event{Kind: event.Steer, Text: payload.Text, ItemID: itemID})
+	}
+}
+
+// deferToolCallsForSteer keeps assistant/tool-call pairing valid without
+// executing a plan that became stale when new user guidance arrived.
+func (a *Agent) deferToolCallsForSteer(calls []provider.ToolCall) {
+	const result = "skipped: new user guidance arrived before execution; this tool was not run. Re-evaluate the guidance before choosing the next action."
+	for _, call := range calls {
+		a.sess.conversation.Add(provider.Message{
+			Role: provider.RoleTool, Content: result, ToolCallID: call.ID, Name: call.Name,
+		})
+	}
+	a.svc.sink.Emit(event.Event{
+		Kind: event.Notice, Level: event.LevelInfo,
+		Text: "已收到新的插话，模型刚生成但尚未执行的工具已暂停，正在优先重新判断。",
+	})
+}
+
 // runToolLoop owns the main tool-round budget and dispatches each streamed
 // assistant turn into final-response or tool-round handling.
 func (a *Agent) runToolLoop(ctx context.Context, state *turnRuntime) error {
 	ctx = a.withAgentContext(ctx)
 	for step := 0; state.runMaxSteps <= 0 || step < state.runMaxSteps || state.graceRound || state.recoveryGraceRound; step++ {
-		// Consume a queued steer and persist it to the session so it
-		// survives tab switches and history replay. The model sees it as
-		// guidance (with a prefix), not a new task. One cache miss per
-		// steer is unavoidable — the model must see the new instruction.
-		if text, itemID, host, ok := a.consumeSteer(); ok {
-			a.sess.conversation.Add(provider.Message{Role: provider.RoleUser, Content: a.withTurnPreferences(midTurnSteerMessage(text, host))})
-			a.svc.sink.Emit(event.Event{Kind: event.Steer, Text: text, ItemID: itemID})
-		} else if itemID != "" {
-			// Loader failed after dequeue: durable entry stays for inspection
-			// (unapplied path marks uncertain + pause via the notice sink).
-			a.RecordUnappliedSteer("(body load failed)", itemID)
-		}
+		// Drain every steer already waiting at this boundary into the same
+		// provider request. Sending only one per round made later guidance wait
+		// behind another complete model/tool cycle.
+		a.drainSteers()
 		schemas := a.svc.tools.Schemas()
 		prefixShape := a.capturePrefixShape(schemas)
 		prevPrefixShape := a.sess.lastPrefixShape
@@ -341,6 +371,16 @@ func (a *Agent) runToolLoop(ctx context.Context, state *turnRuntime) error {
 			if !cont {
 				return ferr
 			}
+			continue
+		}
+
+		// Guidance outranks tool calls that the model proposed before it saw that
+		// guidance. Pair the calls as explicitly skipped so provider history stays
+		// valid, then retry this logical step with every queued steer. Nothing in
+		// the stale tool batch is allowed to mutate the workspace first.
+		if a.steerQueueLen() > 0 {
+			a.deferToolCallsForSteer(calls)
+			step-- // a skipped proposal is not an executed tool step
 			continue
 		}
 
@@ -629,6 +669,9 @@ func (a *Agent) handleToolRound(ctx context.Context, state *turnRuntime, step in
 		}
 		if i < len(batch.outcomes) {
 			msg.ImageArtifactPath = batch.outcomes[i].artifactPath
+			if batch.outcomes[i].contextUnavailable {
+				msg.ToolResultStatus = provider.ToolResultStatusContextUnavailable
+			}
 		}
 		// First-visible Content is always the bounded form in results[i].
 		// Full originals ride on RawContent only when truncation applied.
@@ -694,7 +737,7 @@ func (a *Agent) unavailableContextualToolCalls(ctx context.Context, calls []prov
 			continue
 		}
 		contextual, ok := t.(tool.ContextualTool)
-		if !ok || contextual.ProviderVisible(ctx) {
+		if !ok || contextual.ProviderVisible(ctx) || contextualUnavailableIsAdvisory(ctx, t) {
 			continue
 		}
 		if _, ok := seen[canonical]; ok {

@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import type { AccountState, AgentPort, Appearance as Look, ProviderSetup, ThemePack } from "../port/port";
 import type { HubPort, RuntimeView, TreeWorkspace } from "../port/hub";
 import { Chrome } from "./Chrome";
+import { BrowserDock, type BrowserDockMode } from "./BrowserDock";
 import { apply as applyThemePack } from "./theme";
 import { apply as applyLook } from "./look";
 import { adopt as adoptLang } from "../i18n";
@@ -18,8 +19,16 @@ import { Settings } from "./Settings";
 import { Onboarding } from "./Onboarding";
 import { Welcome } from "./Welcome";
 import type { WailsBind } from "../port/wails";
+import { savePreference, storedPreference } from "../port/electron";
 
 const NO_REPORT: PaneReport = { status: null, title: "", steer: 0, run: "idle", live: false, cost: "" };
+const BROWSER_SAFE_RATIO = .07;
+
+function initialBrowserWidth() {
+  const saved = Number(storedPreference("rx-browser-width"));
+  const fallback = Math.round(window.innerWidth * .44);
+  return Math.min(Math.max(Number.isFinite(saved) && saved > 0 ? saved : fallback, 320), Math.max(320, Math.floor(window.innerWidth * (1 - BROWSER_SAFE_RATIO))));
+}
 
 // Swapping a pane was a hard replace: the old one gone, the new one there, with
 // nothing expressing the relation. Only the current pane carries a
@@ -84,16 +93,21 @@ export function App({ hub }: { hub: HubPort }) {
   const [side, setSide] = useState(() => !roomGaveUp("side"));
   const [railW, setRailW] = useState(() => widthOf(RAIL));
   const [sideW, setSideW] = useState(() => widthOf(SIDE));
+  const [browserW, setBrowserW] = useState(initialBrowserWidth);
   const [report, setReport] = useState<PaneReport>(NO_REPORT);
   const [error, setError] = useState("");
   // false = closed, true = open at its last section, a string = open there.
   const [settings, setSettings] = useState<string | boolean>(false);
-  const [theme, setTheme] = useState(() => localStorage.getItem("rx-theme") ?? "auto");
-  // "" means never chosen, which is what lets the system's own contrast setting
-  // decide. Any explicit pick wins over it from then on.
-  const [contrast, setContrast] = useState(() => localStorage.getItem("rx-contrast") ?? "");
+  const [theme, setTheme] = useState(() => storedPreference("rx-theme") ?? "auto");
+  // Missing values and the legacy empty value used to follow the operating
+  // system's contrast preference. Keep explicit user choices, but make the
+  // product default deterministic: standard contrast on every platform.
+  const [contrast, setContrast] = useState(() => {
+    const saved = storedPreference("rx-contrast");
+    return saved === "soft" || saved === "strong" || saved === "normal" ? saved : "normal";
+  });
   // 空串是「跟随语言」：中文界面本来就该比西文粗一档，样式表按 :lang 给默认。
-  const [weight, setWeight] = useState(() => localStorage.getItem("rx-weight") ?? "");
+  const [weight, setWeight] = useState(() => storedPreference("rx-weight") ?? "");
   const [setupSkipped, setSetupSkipped] = useState(() => localStorage.getItem("rx-provider-setup-skipped") === "1");
   const [setup, setSetup] = useState<ProviderSetup | null | undefined>(undefined);
   // undefined until asked; false means the opening sequence is still owed.
@@ -101,6 +115,8 @@ export function App({ hub }: { hub: HubPort }) {
   const [account, setAccount] = useState<AccountState | null>(null);
   const [pack, setPack] = useState<ThemePack | null>(null);
   const [look, setLook] = useState<Look>({});
+  const [browserMode, setBrowserMode] = useState<"hidden" | "min" | BrowserDockMode>("hidden");
+  const [browserHasTabs, setBrowserHasTabs] = useState(false);
   // The metrics column is the window's, but its contents belong to the focused
   // pane, which renders into it through a portal.
   const [sideHost, setSideHost] = useState<HTMLElement | null>(null);
@@ -110,6 +126,7 @@ export function App({ hub }: { hub: HubPort }) {
   const [runs, setRuns] = useState<Record<string, { run: string; live: boolean }>>({});
   const [drafts, setDrafts] = useState<Record<string, boolean>>({});
   const [unread, setUnread] = useState<Set<string>>(new Set());
+  const [pendingSteers, setPendingSteers] = useState<Set<string>>(new Set());
   // Ephemeral by design: blue means this window has actually sent to the pane.
   // A restored/opened conversation stays grey until its first successful send.
   const [sent, setSent] = useState<Set<string>>(new Set());
@@ -141,6 +158,14 @@ export function App({ hub }: { hub: HubPort }) {
       prev[id]?.run === next.run && prev[id]?.live === next.live ? prev : { ...prev, [id]: { run: next.run, live: next.live } },
     );
     if (id === activeRef.current) setReport(next);
+    setPendingSteers((current) => {
+      const pending = next.steer > 0;
+      if (current.has(id) === pending) return current;
+      const updated = new Set(current);
+      if (pending) updated.add(id);
+      else updated.delete(id);
+      return updated;
+    });
     if (wasLive && !next.live) {
       const alreadyReading = id === activeRef.current && document.visibilityState === "visible" && document.hasFocus();
       if (!alreadyReading) {
@@ -201,6 +226,10 @@ export function App({ hub }: { hub: HubPort }) {
       const next = new Set([...current].filter((id) => open.has(id)));
       return next.size === current.size ? current : next;
     });
+    setPendingSteers((current) => {
+      const next = new Set([...current].filter((id) => open.has(id)));
+      return next.size === current.size ? current : next;
+    });
   }, [runtimes]);
 
   // One port per pane, held across renders — a fresh instance would resubscribe
@@ -211,6 +240,54 @@ export function App({ hub }: { hub: HubPort }) {
     return map;
   }, [hub, runtimes]);
   const activePort = panePorts.get(active) ?? panePorts.values().next().value ?? null;
+
+  useEffect(() => {
+    if (look.builtinBrowserEnabled === false) {
+      setBrowserMode("hidden");
+      setBrowserHasTabs(false);
+    }
+  }, [look.builtinBrowserEnabled]);
+
+  const openBrowser = useCallback(() => {
+    if (!activePort || look.builtinBrowserEnabled === false) return;
+    setBrowserMode((mode) => mode === "dock" || mode === "max" ? "hidden" : "dock");
+  }, [activePort, look.builtinBrowserEnabled]);
+  const closeBrowser = useCallback(() => setBrowserMode("hidden"), []);
+  const toggleSide = useCallback(() => setSide((open) => !open), []);
+
+  // Browser activity belongs to the session's real tabs, not to whether the
+  // dock happens to be visible. The agent may call browser_open while the dock
+  // is hidden, so keep polling in every display mode: a real tab lights the
+  // chrome icon and exposes the restore affordance without forcing the dock
+  // open; closing the last tab clears both signals again.
+  useEffect(() => setBrowserHasTabs(false), [activePort]);
+  useEffect(() => {
+    if (!activePort?.browserTabs || look.builtinBrowserEnabled === false) {
+      setBrowserHasTabs(false);
+      return;
+    }
+    let live = true;
+    let timer = 0;
+    const check = async () => {
+      try {
+        const tabs = await activePort.browserTabs?.();
+        if (live) {
+          const hasTabs = (tabs?.length ?? 0) > 0;
+          setBrowserHasTabs(hasTabs);
+          if (!hasTabs) setBrowserMode((mode) => mode === "min" ? "hidden" : mode);
+        }
+      } catch {
+        // A transient host failure is not proof that the tabs disappeared;
+        // preserve the last known state until the next successful poll.
+      }
+      if (live) timer = window.setTimeout(check, 1200);
+    };
+    void check();
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [activePort, look.builtinBrowserEnabled]);
   attentionPort.current = activePort;
 
   useEffect(() => {
@@ -317,17 +394,17 @@ export function App({ hub }: { hub: HubPort }) {
     };
     paint();
     mq.addEventListener("change", paint);
-    localStorage.setItem("rx-theme", theme);
+    savePreference("rx-theme", theme);
     return () => mq.removeEventListener("change", paint);
   }, [theme, pack, running, look]);
 
   useEffect(() => {
     if (contrast) document.documentElement.dataset.contrast = contrast;
     else delete document.documentElement.dataset.contrast;
-    localStorage.setItem("rx-contrast", contrast);
+    savePreference("rx-contrast", contrast);
     if (weight) document.documentElement.dataset.weight = weight;
     else delete document.documentElement.dataset.weight;
-    localStorage.setItem("rx-weight", weight);
+    savePreference("rx-weight", weight);
   }, [contrast, weight]);
 
   const focusPane = useCallback((id: string) => swapping(() => {
@@ -401,6 +478,12 @@ export function App({ hub }: { hub: HubPort }) {
   const onSideW = useCallback((w: number) => {
     setSideW(w);
     localStorage.setItem(SIDE.key, String(Math.round(w)));
+  }, []);
+  const onBrowserW = useCallback((w: number) => {
+    const mainWidth = document.querySelector<HTMLElement>(".main")?.clientWidth ?? window.innerWidth;
+    const next = Math.min(Math.max(w, 320), Math.max(320, Math.floor(mainWidth * (1 - BROWSER_SAFE_RATIO))));
+    setBrowserW(next);
+    savePreference("rx-browser-width", String(Math.round(next)));
   }, []);
 
   // A webview has nowhere to put a new tab, so target="_blank" opens nothing at
@@ -554,20 +637,23 @@ export function App({ hub }: { hub: HubPort }) {
       data-apv={report.status?.toolApprovalMode ?? "ask"}
       data-prefs={settings ? "" : undefined}
       data-tabs={runtimes.length > 1 ? "" : undefined}
-      style={{ "--rail-open": `${railW}px`, "--side-open": `${sideW}px` } as CSSProperties}
+      style={{ "--rail-open": `${railW}px`, "--side-open": `${sideW}px`, "--browser-w": `${browserW}px` } as CSSProperties}
     >
       <Chrome
         port={activePort}
         status={report.status}
         title={activeTab?.title ?? report.title}
         sessionPath={activeTab?.rt.sessionPath}
-        steer={report.steer}
+        steer={pendingSteers.size}
         theme={theme}
         onTheme={setTheme}
         onSettings={showPrefs}
         onChanged={onSessionSettingChanged}
         account={account}
         onFind={() => setFindPulse((n) => n + 1)}
+        browserEnabled={look.builtinBrowserEnabled !== false}
+        browserOpen={browserHasTabs}
+        onBrowser={openBrowser}
       />
 
       <div className="cols">
@@ -681,6 +767,31 @@ export function App({ hub }: { hub: HubPort }) {
               </div>
             )}
           </div>
+
+          {activePort && look.builtinBrowserEnabled !== false && (browserMode === "dock" || browserMode === "max") && (
+            <BrowserDock
+              key={active}
+              port={activePort}
+              mode={browserMode}
+              suspended={!!settings}
+              onMode={setBrowserMode}
+              onMinimize={() => setBrowserMode("min")}
+              onClose={closeBrowser}
+              sideOpen={side}
+              onSideToggle={toggleSide}
+              width={browserW}
+              onWidth={onBrowserW}
+            />
+          )}
+          {!settings && activePort && look.builtinBrowserEnabled !== false && browserHasTabs && (browserMode === "min" || browserMode === "hidden") && (
+            <button className="browser-restore" onClick={openBrowser} aria-label={t("恢复内置浏览器")}>
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="5.4" />
+                <path d="M2.8 8h10.4M8 2.6c1.7 1.5 2.6 3.3 2.6 5.4S9.7 11.9 8 13.4M8 2.6C6.3 4.1 5.4 5.9 5.4 8s.9 3.9 2.6 5.4" />
+              </svg>
+              <span>{t("浏览器")}</span>
+            </button>
+          )}
 
           {error && (
             <div className="errbar" role="alert">

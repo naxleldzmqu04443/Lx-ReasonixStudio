@@ -65,9 +65,9 @@ func (todoWrite) ReadOnly() bool { return true }
 
 func (todoWrite) ProviderVisible(ctx context.Context) bool { return planmode.Active(ctx) }
 
-func (todoWrite) Unavailable(context.Context) string {
-	return "blocked: todo_write is only available in Plan mode"
-}
+func (todoWrite) Unavailable(context.Context) string { return planmode.InactiveToolReminder }
+
+func (todoWrite) AdvisoryUnavailable(ctx context.Context) bool { return !planmode.Active(ctx) }
 
 func (todoWrite) Execute(ctx context.Context, args json.RawMessage) (string, error) {
 	if !planmode.Active(ctx) {

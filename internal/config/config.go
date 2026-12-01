@@ -477,6 +477,18 @@ func (c *Config) DesktopBuiltinTimerEnabled() bool {
 	return c == nil || c.Desktop.BuiltinTimerEnabled == nil || *c.Desktop.BuiltinTimerEnabled
 }
 
+// DesktopBuiltinBrowserEnabled defaults on so Studio ships with its fixed,
+// isolated Chromium toolchain available without relying on another install.
+func (c *Config) DesktopBuiltinBrowserEnabled() bool {
+	return c == nil || c.Desktop.BuiltinBrowserEnabled == nil || *c.Desktop.BuiltinBrowserEnabled
+}
+
+// DesktopBuiltinBrowserAllowInvalidCertificates is deliberately opt-in. The
+// browser_open call must still request an isolated context and HTTPS bypass.
+func (c *Config) DesktopBuiltinBrowserAllowInvalidCertificates() bool {
+	return c != nil && c.Desktop.BuiltinBrowserAllowInvalidCertificates != nil && *c.Desktop.BuiltinBrowserAllowInvalidCertificates
+}
+
 // DesktopWaitTimeoutHintEnabled defaults on: the hint only changes how the model
 // is told to call wait, and without it a session can block on a hung background
 // job until the job is killed by hand.
@@ -1813,7 +1825,7 @@ func Default() *Config {
 		Desktop:          DesktopConfig{DefaultToolApprovalMode: "auto", ConversationWidth: "standard"},
 		Billing:          BillingConfig{},
 		Notifications: NotificationsConfig{
-			Enabled:         false,
+			Enabled:         true,
 			TurnDone:        true,
 			ApprovalRequest: true,
 			AskRequest:      true,
@@ -1828,7 +1840,7 @@ func Default() *Config {
 			// Soft/snip/force are load-only compatibility; CompactRatio alone drives maintenance.
 			SoftCompactRatio:       0,
 			ToolResultSnipRatio:    0,
-			CompactRatio:           0.85,
+			CompactRatio:           0.28,
 			CompactForceRatio:      0,
 			ContextEditing:         "",
 			MaxSubagentDepth:       2,

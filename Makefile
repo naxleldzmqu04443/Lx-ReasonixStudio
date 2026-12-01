@@ -9,7 +9,7 @@ GOEXE := $(shell go env GOEXE)
 # One pin for the Makefile and the CI lint job; see .github/workflows/ci.yml.
 GOLANGCI_VERSION := $(shell cat .golangci-version)
 
-.PHONY: build vet fmt lint lint-go lint-install lint-cross lint-update check test studio-test sdk-test sdk-test-race hooks cross clean studio
+.PHONY: build vet fmt lint lint-go lint-install lint-cross lint-update check test studio-test sdk-test sdk-test-race hooks cross clean studio electron electron-win
 
 build:
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o bin/reasonix$(GOEXE) ./cmd/reasonix
@@ -24,6 +24,23 @@ vet:
 # process as a real GUI app. The script explains the rest.
 studio:
 	bash desktop/next/run-studio.sh
+
+# Electron is the current Studio host. Its Go sidecar keeps the same kernel and
+# serves the existing frontend; -tags desktop is required for desktop-only
+# browser tools and host behavior.
+electron:
+	pnpm --dir desktop/frontend-next build
+	mkdir -p desktop/electron/bin/linux-x64
+	cd desktop && go build -tags desktop -ldflags "$(LDFLAGS)" -o electron/bin/linux-x64/reasonix-electron-host ./electron-host
+	pnpm --dir desktop/electron install
+	pnpm --dir desktop/electron pack
+
+electron-win:
+	pnpm --dir desktop/frontend-next build
+	mkdir -p desktop/electron/bin/win-x64
+	cd desktop && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags desktop -ldflags "$(LDFLAGS)" -o electron/bin/win-x64/reasonix-electron-host.exe ./electron-host
+	pnpm --dir desktop/electron install
+	pnpm --dir desktop/electron dist:win
 
 
 fmt:

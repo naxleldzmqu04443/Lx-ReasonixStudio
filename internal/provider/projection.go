@@ -19,7 +19,7 @@ func ProjectionMessages(msgs []Message) []Message { return projectMessages(msgs,
 func projectMessages(msgs []Message, keepExecution bool) []Message {
 	needsCopy := false
 	for _, m := range msgs {
-		if m.LocalOnly || m.RawContent != "" || m.ProviderContent != "" || m.DecisionReceipt != nil || len(m.DecisionReceipts) > 0 || (!keepExecution && (m.ToolExecution != nil || m.ImageArtifactPath != "")) {
+		if m.LocalOnly || m.RawContent != "" || m.ProviderContent != "" || m.DecisionReceipt != nil || len(m.DecisionReceipts) > 0 || (!keepExecution && (m.ToolExecution != nil || m.ImageArtifactPath != "" || m.ToolResultStatus != "")) {
 			needsCopy = true
 			break
 		}
@@ -43,6 +43,7 @@ func projectMessages(msgs []Message, keepExecution bool) []Message {
 			// Local tool metadata must never enter provider request bytes.
 			candidate.ToolExecution = nil
 			candidate.ImageArtifactPath = ""
+			candidate.ToolResultStatus = ""
 		}
 		out = append(out, candidate)
 	}

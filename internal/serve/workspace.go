@@ -233,10 +233,11 @@ func (s *Server) switchWorkspaceLocked(ctx context.Context, dir string) error {
 		slog.Warn("serve: snapshot before workspace switch", "err", err)
 	}
 
-	newCtrl, err := s.buildForWorkspace(ctx, dir, currentModelRef(cur))
+	built, err := s.buildForWorkspace(ctx, dir, currentModelRef(cur))
 	if err != nil {
 		return fmt.Errorf("open %s: %w", dir, err)
 	}
+	newCtrl := built.Controller
 	newCtrl.EnableInteractiveApproval()
 	newCtrl.SetOnSessionRecovered(sessionLeaseRecoveryHandler(s.leases))
 
@@ -247,6 +248,7 @@ func (s *Server) switchWorkspaceLocked(ctx context.Context, dir string) error {
 		return fmt.Errorf("session changed during the workspace switch")
 	}
 	s.ctrl = newCtrl
+	s.lastBuild = built
 	s.mu.Unlock()
 
 	// Session file names are timestamps, unique per project but not across
@@ -270,6 +272,11 @@ func (s *Server) switchWorkspaceLocked(ctx context.Context, dir string) error {
 // switch would quietly serve another project's conversations.
 func (s *Server) rebuildOptions(cur control.SessionAPI, ref string) boot.Options {
 	opts := boot.Options{Model: ref, Sink: s.bc, Stderr: os.Stderr, StatsSource: "serve"}
+	if s.lastBuild != nil {
+		opts.BrowserPool = s.lastBuild.BrowserPool
+		opts.BrowserScope = s.lastBuild.BrowserScope
+		opts.BrowserSession = s.lastBuild.Browser
+	}
 	if cur == nil {
 		return opts
 	}
@@ -331,16 +338,29 @@ func (s *Server) reuseFromLastBuild() boot.RuntimeReload {
 	return reload
 }
 
-func (s *Server) buildForWorkspace(ctx context.Context, dir, ref string) (*control.Controller, error) {
-	if s.buildWorkspaceController != nil {
-		return s.buildWorkspaceController(ctx, dir, ref)
-	}
-	return boot.Build(ctx, boot.Options{
+func (s *Server) buildForWorkspace(ctx context.Context, dir, ref string) (*boot.BuildResult, error) {
+	opts := boot.Options{
 		Model:         ref,
 		WorkspaceRoot: dir,
 		SessionDir:    SessionDirFor(dir),
 		Sink:          s.bc,
 		Stderr:        os.Stderr,
 		StatsSource:   "serve",
-	})
+	}
+	if s.lastBuild != nil {
+		opts.BrowserPool = s.lastBuild.BrowserPool
+		opts.BrowserScope = s.lastBuild.BrowserScope
+	}
+	if s.buildWorkspaceController != nil {
+		ctrl, err := s.buildWorkspaceController(ctx, dir, ref)
+		if err != nil {
+			return nil, err
+		}
+		return &boot.BuildResult{
+			Controller:   ctrl,
+			BrowserPool:  opts.BrowserPool,
+			BrowserScope: opts.BrowserScope,
+		}, nil
+	}
+	return boot.BuildRuntime(ctx, opts)
 }

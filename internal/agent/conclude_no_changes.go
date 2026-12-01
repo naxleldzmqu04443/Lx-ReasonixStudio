@@ -44,9 +44,13 @@ func (*ConcludeNoChangesTool) ProviderVisible(ctx context.Context) bool {
 
 func (*ConcludeNoChangesTool) Unavailable(ctx context.Context) string {
 	if !planmode.Active(ctx) {
-		return "blocked: conclude_no_changes is only available in Plan mode"
+		return planmode.InactiveToolReminder
 	}
 	return "blocked: no planning turn is accepting submissions"
+}
+
+func (*ConcludeNoChangesTool) AdvisoryUnavailable(ctx context.Context) bool {
+	return !planmode.Active(ctx)
 }
 
 func (*ConcludeNoChangesTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {

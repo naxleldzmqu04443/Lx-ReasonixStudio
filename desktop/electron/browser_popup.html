@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
+  <meta name="color-scheme" content="dark light">
+  <title>Reasonix Browser</title>
+  <style>
+    :root {
+      color-scheme: dark; font: 13px "Segoe UI", system-ui, sans-serif;
+      --bg: #0c0e13; --raised: #1d222b; --text: #c6cede; --muted: #9fa7b3; --border: #292f39; --accent: #dda144;
+      background: var(--bg); color: var(--text);
+    }
+    :root[data-theme="light"] { color-scheme: light }
+    * { box-sizing: border-box }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg) }
+    .bar { height: 36px; border-bottom: 1px solid var(--border); background: var(--bg); user-select: none }
+    .navrow { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 8px }
+    button { width: 28px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer }
+    button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round }
+    button:hover { background: var(--raised); color: var(--text) }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+    form { flex: 1; min-width: 0 }
+    input { width: 100%; height: 26px; border: 1px solid var(--border); border-radius: 14px; padding: 0 11px; background: var(--raised); color: var(--text); font: 13px ui-monospace, Consolas, monospace }
+    .error { position: fixed; top: 36px; left: 0; right: 0; z-index: 2; min-height: 36px; padding: 5px 9px; background: #3a2024; color: #ffb8bf; display: none; align-items: center; gap: 10px }
+    .error[data-show] { display: flex }
+    .error span { flex: 1; min-width: 0 }
+    .error button { width: auto; flex: none; padding: 0 10px; border: 1px solid currentColor; color: inherit }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <div class="navrow">
+      <button id="back" type="button" aria-label="后退" title="后退"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 3.5L5 8l4.5 4.5M5 8h7" /></svg></button>
+      <button id="forward" type="button" aria-label="前进" title="前进"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3.5L11 8l-4.5 4.5M11 8H4" /></svg></button>
+      <button id="reload" type="button" aria-label="刷新" title="刷新"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.6 6.4A5 5 0 1 0 13 9M12.6 3.2v3.2H9.4" /></svg></button>
+      <button id="reset-viewport" type="button" aria-label="恢复实际窗口尺寸" title="恢复实际窗口尺寸"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1" /><path d="M6.2 3v3.2H3M9.8 13V9.8H13" /></svg></button>
+      <form id="address-form"><input id="address" aria-label="地址" title="输入网址并按回车访问" spellcheck="false"></form>
+      <button id="devtools" type="button" aria-label="开发者工具" title="开发者工具"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4L2.6 8 6 12M10 4l3.4 4L10 12M9.2 3l-2.4 10" /></svg></button>
+    </div>
+  </div>
+  <div class="error" id="error" role="alert"><span id="error-text"></span><button id="continue-certificate" type="button" hidden>仍然继续访问</button></div>
+  <script src="./browser_popup.js"></script>
+</body>
+</html>

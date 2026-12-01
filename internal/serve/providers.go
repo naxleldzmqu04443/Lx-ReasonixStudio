@@ -102,6 +102,9 @@ type providerView struct {
 	// declared", which is a different answer from "none" and the reason the
 	// effort ladder can come out empty on a relay.
 	ReasoningProtocol string `json:"reasoningProtocol,omitempty"`
+	// Efforts is the ladder this source can set for a model that has no row of
+	// its own yet. Without it, a hand-added model offers only the default entry.
+	Efforts []string `json:"efforts,omitempty"`
 }
 
 type providerModelLimitsView struct {
@@ -157,6 +160,7 @@ func (s *Server) providers(w http.ResponseWriter, _ *http.Request) {
 			InUse:             p.Name == current,
 			Preset:            strings.TrimSpace(p.PresetID) != "",
 			ReasoningProtocol: strings.ToLower(strings.TrimSpace(p.ReasoningProtocol)),
+			Efforts:           nonNilStrings(p.CompactionEffortCapability(p.DefaultModel()).Levels),
 			ContextWindow:     p.ContextWindow,
 			MaxOutputTokens:   p.MaxOutputTokens,
 			Thinking:          strings.ToLower(strings.TrimSpace(p.Thinking)),

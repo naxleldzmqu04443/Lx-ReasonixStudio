@@ -83,8 +83,8 @@ func TestAppearanceImageInputDefaultsOnAndPersistsExplicitChoice(t *testing.T) {
 func TestAppearanceCompletionNotificationsPersist(t *testing.T) {
 	t.Setenv("REASONIX_HOME", t.TempDir())
 	handler := New(&appearanceCtl{}, NewBroadcaster(), config.ServeConfig{}).Handler()
-	if readAppearance(t, handler).CompletionNotificationsEnabled {
-		t.Fatal("completion notifications should default off")
+	if !readAppearance(t, handler).CompletionNotificationsEnabled {
+		t.Fatal("completion notifications should default on")
 	}
 	rec := appearanceRequest(t, handler, http.MethodPost, map[string]any{"completionNotificationsEnabled": true})
 	if rec.Code != http.StatusOK {
@@ -107,5 +107,20 @@ func TestAppearanceShowImageDefaultsOnAndPersistsExplicitChoice(t *testing.T) {
 	}
 	if readAppearance(t, handler).ShowImageEnabled {
 		t.Fatal("show_image choice did not survive a fresh read")
+	}
+}
+
+func TestAppearanceBuiltinBrowserDefaultsOnAndPersistsOff(t *testing.T) {
+	t.Setenv("REASONIX_HOME", t.TempDir())
+	handler := New(&appearanceCtl{}, NewBroadcaster(), config.ServeConfig{}).Handler()
+	if !readAppearance(t, handler).BuiltinBrowserEnabled {
+		t.Fatal("built-in browser must default on")
+	}
+	rec := appearanceRequest(t, handler, http.MethodPost, map[string]any{"builtinBrowserEnabled": false})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("disable built-in browser = %d", rec.Code)
+	}
+	if readAppearance(t, handler).BuiltinBrowserEnabled {
+		t.Fatal("built-in browser choice did not survive a fresh read")
 	}
 }

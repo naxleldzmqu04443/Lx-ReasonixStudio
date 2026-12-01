@@ -21,7 +21,7 @@ const app = () => (window as unknown as Shell).go?.main?.App;
 // and a browser tab has no window to zoom.
 const isTitleBar = () => {
   const d = document.documentElement.dataset;
-  return d.shell === "wails" && (d.platform === "darwin" || d.platform === "windows");
+  return (d.shell === "wails" || d.shell === "electron") && (d.platform === "darwin" || d.platform === "windows");
 };
 
 // Double-clicking a title bar zooms the window on both platforms. The drag

@@ -18,7 +18,7 @@ import (
 // budget below is a fraction of that boundary, so changing the threshold scales
 // when a fold runs and how much context it keeps by the same amount.
 const (
-	defaultCompactRatio          = 0.85      // sole automatic maintenance trigger (new configs)
+	defaultCompactRatio          = 0.28      // sole automatic maintenance trigger (new configs)
 	checkpointCeilingRatio       = 0.40      // post-fold target as a fraction of the trigger
 	recentTailBudgetRatio        = 0.10      // recent verbatim tail as a fraction of the trigger
 	summaryOutputMaxTokens       = 16 * 1024 // max digest output; further clipped by remaining candidate space

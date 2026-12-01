@@ -13,7 +13,7 @@ export class MockLook {
   // comes back in the language you chose. A fixture that started blank instead
   // reported "follow the machine" on every reload and yanked the window back —
   // the switch looked broken in development and nowhere else.
-  private look: Appearance = { language: localStorage.getItem(LANG) ?? undefined, builtinTimerEnabled: true, waitTimeoutHintEnabled: true };
+  private look: Appearance = { language: localStorage.getItem(LANG) ?? undefined, builtinTimerEnabled: true, waitTimeoutHintEnabled: true, builtinBrowserEnabled: true };
   private ratio: CompactionRatioSettings = { ratio: 0.85, defaultRatio: 0.85 };
 
   async appearance(): Promise<Appearance> {

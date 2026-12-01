@@ -29,7 +29,7 @@ layout_style = "classic"   # classic|workbench|creation; desktop layout style
 # occurrence-time valuations already recorded in the cost ledger.
 
 [notifications]
-enabled = false   # system notifications for CLI and desktop turns; default off
+enabled = true   # system notifications for CLI and desktop turns; default on
 turn_done = true   # notify when a turn finishes
 approval_request = true   # notify when a tool approval is waiting
 ask_request = true   # notify when a question is waiting

@@ -52,3 +52,9 @@
 /next.exe~
 /reasonix-studio.exe
 /reasonix-studio.exe~
+
+# Electron shell build outputs. The lockfile and shell sources are committed;
+# the Go sidecar and installer artifacts are rebuilt for each target.
+/electron/bin/
+/electron/dist/
+/electron/dist-*/

@@ -59,6 +59,21 @@ describe("interrupted response", () => {
   });
 });
 
+describe("steer delivery", () => {
+  it("keeps only messages that have not reached a model boundary pending", () => {
+    const queued = { kind: "__user", text: "change direction", pending: true } as SessionEvent;
+    const before = run([queued]);
+    expect(before.items.some((item) => item.t === "user" && item.pending)).toBe(true);
+
+    const after = reduce(before, { kind: "steer", text: "change direction" } as SessionEvent);
+    expect(after.items.some((item) => item.t === "user" && item.pending)).toBe(false);
+
+    const duplicate = run([queued, queued]);
+    const oneDelivered = reduce(duplicate, { kind: "steer", text: "change direction" } as SessionEvent);
+    expect(oneDelivered.items.filter((item) => item.t === "user" && item.pending)).toHaveLength(1);
+  });
+});
+
 describe("compaction lifecycle", () => {
   it("keeps the started scale while a timeout retry clears partial summary text", () => {
     const s = run([
@@ -178,6 +193,16 @@ describe("rebuilding a reopened transcript", () => {
 		const card = rebuilt.items.find((item): item is Extract<Item, { t: "tool" }> => item.t === "tool");
 		expect(card?.tool.args).toContain("temp/screen.png");
 		expect(card?.tool.imagePath).toBe(".reasonix/attachments/view-image-abcd.png");
+	});
+
+	it("restores an archived browser screenshot on its browser_read card", () => {
+		const rebuilt = fromHistory([
+			{ role: "assistant", content: "", toolCalls: [{ id: "b1", name: "browser_read", arguments: '{"what":"screenshot","tab":"t1"}' }] },
+			{ role: "tool", content: "Tab (1) https://example.test\n[image: screenshot]", toolCallId: "b1", toolName: "browser_read", imagePath: ".reasonix/attachments/browser-screenshot-abcd.jpg" },
+		]);
+		const card = rebuilt.items.find((item): item is Extract<Item, { t: "tool" }> => item.t === "tool");
+		expect(card?.tool.args).toContain("screenshot");
+		expect(card?.tool.imagePath).toBe(".reasonix/attachments/browser-screenshot-abcd.jpg");
 	});
 });
 

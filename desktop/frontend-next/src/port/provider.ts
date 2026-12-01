@@ -31,6 +31,9 @@ export interface ProviderEntry {
   // Absent is "nobody said", which is why a relay's effort ladder comes out
   // empty — nothing can be probed for it.
   reasoningProtocol?: string;
+  // The ladder this source can set for a model that has no row of its own yet,
+  // so a hand-added model still offers levels instead of a single entry.
+  efforts?: string[];
   // Removing the one in use would leave the session on a model that no longer
   // resolves, so the row offers no delete.
   inUse: boolean;

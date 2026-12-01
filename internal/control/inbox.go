@@ -603,7 +603,11 @@ func (c *Controller) TrySubmitInboxItem(id string) (sessioninbox.InboxReceipt, e
 	}
 	// Start the classified envelope directly. Submit would parse @tokens again
 	// and mix live workspace bytes with the enqueue-time snapshot.
-	result := c.submitPreparedInboxTurn(id, run)
+	deliveredSteer := ""
+	if meta.Intent == sessioninbox.IntentSteer {
+		deliveredSteer = firstNonEmptyStr(env.DisplayText, env.SubmitText)
+	}
+	result := c.submitPreparedInboxTurn(id, run, deliveredSteer)
 	if result != turnStarted {
 		if err := st.SetState(id, sessioninbox.StateQueued, ""); err != nil {
 			_ = st.ForcePause(true, 1)
@@ -686,6 +690,24 @@ func (c *Controller) onInboxTurnDone() {
 	c.inbox.mu.Lock()
 	c.inbox.untrackActiveSet(ids)
 	c.inbox.mu.Unlock()
+}
+
+func (c *Controller) onInboxDeferredSteer(itemID string) {
+	if itemID == "" {
+		return
+	}
+	st, err := c.ensureInbox()
+	if err != nil {
+		return
+	}
+	stateErr := st.SetState(itemID, sessioninbox.StateQueued, "")
+	c.inbox.mu.Lock()
+	c.inbox.untrackActive(itemID)
+	c.inbox.mu.Unlock()
+	if stateErr != nil {
+		_ = st.SetPaused(true)
+		sessioninbox.NoteUncertain()
+	}
 }
 
 // onInboxUnappliedSteer keeps accepted-but-unapplied steers for inspection.

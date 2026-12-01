@@ -500,10 +500,14 @@ function apply(s: SessionState, ev: SessionEvent): SessionState {
       };
 
     case "steer": {
-      const q = s.steerQueue.filter((t) => t !== ev.text);
-      const items = s.items.map((i) =>
-        i.t === "user" && i.pending && i.text === ev.text ? { ...i, pending: false } : i,
-      );
+      const text = ev.text ?? "";
+      const q = s.steerQueue.slice();
+      const queued = q.indexOf(text);
+      if (queued >= 0) q.splice(queued, 1);
+      const items = s.items.slice();
+      const pending = items.findIndex((i) => i.t === "user" && i.pending && i.text === text);
+      const item = items[pending];
+      if (item?.t === "user") items[pending] = { ...item, pending: false };
       return { ...s, steerQueue: q, items };
     }
 
@@ -675,7 +679,7 @@ export function fromHistory(msgs: HistoryMessage[]): { items: Item[]; plan: Plan
       // turn that was nothing but a dropped file still has text here. What is
       // left with none is host chrome, and that is what goes.
       const text = stripControl(m.content);
-      if (text) out.push({ t: "user", id: nextId(), text, at: m.at });
+      if (text) out.push({ t: "user", id: nextId(), text, at: m.at, checkpointTurn: m.checkpointTurn });
       continue;
     }
     if (m.role === "assistant") {

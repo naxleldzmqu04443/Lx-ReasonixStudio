@@ -114,6 +114,50 @@ build_shell() {
 	)
 }
 
+# stage_browser downloads the Chromium revision locked by this checkout's Playwright
+# package, then copies only the full browser into the release. Playwright is a
+# build-time fetcher here: installed Studio users need neither Node nor Python.
+stage_browser() {
+	local goos="$1" goarch="$2" dest="$3" platform
+	case "$goos/$goarch" in
+	windows/amd64 | windows/arm64) platform="win64" ;;
+	linux/amd64) platform="ubuntu22.04-x64" ;;
+	linux/arm64) platform="ubuntu22.04-arm64" ;;
+	darwin/amd64) platform="mac14" ;;
+	darwin/arm64) platform="mac14-arm64" ;;
+	*)
+		echo "no bundled Chromium target for $goos/$goarch" >&2
+		return 1
+		;;
+	esac
+
+	local frontend="$ROOT/desktop/frontend-next"
+	local cache="$frontend/.playwright-browsers/$platform"
+	echo "==> Playwright Chromium ($platform)"
+	(cd "$frontend" && PLAYWRIGHT_BROWSERS_PATH="$cache" \
+		PLAYWRIGHT_HOST_PLATFORM_OVERRIDE="$platform" \
+		pnpm exec playwright install --no-shell chromium)
+
+	local browser_exe="" target="$dest/browser/chromium-$goarch"
+	case "$goos" in
+	windows) browser_exe="$(find "$cache" -path '*/chromium-*/*' -type f -name chrome.exe -print -quit)" ;;
+	linux) browser_exe="$(find "$cache" -path '*/chromium-*/*' -type f -name chrome -print -quit)" ;;
+	darwin) browser_exe="$(find "$cache" -path '*/chromium-*/*' -type d -name 'Google Chrome for Testing.app' -print -quit)" ;;
+	esac
+	[ -n "$browser_exe" ] || {
+		echo "Playwright installed no usable Chromium for $platform" >&2
+		return 1
+	}
+	rm -rf "$target"
+	mkdir -p "$target"
+	if [ "$goos" = darwin ]; then
+		cp -R "$browser_exe" "$target/Google Chrome for Testing.app"
+	else
+		cp -R "$(dirname "$browser_exe")/." "$target/"
+		chmod +x "$target/$([ "$goos" = windows ] && echo chrome.exe || echo chrome)"
+	fi
+}
+
 # build_nsis turns the Windows payload into an installer. The portable zip stays:
 # it is what a machine without administrator rights can still run.
 #
@@ -135,6 +179,7 @@ build_nsis() {
 	mkdir -p "$payload"
 	cp "$src/$BINNAME.exe" "$payload/$BINNAME.exe"
 	cp -R "$src/frontend-next" "$payload/frontend-next"
+	cp -R "$src/browser" "$payload/browser"
 	cp "$ROOT/desktop/next/build/windows/appicon.ico" "$payload/appicon.ico"
 
 	local webview2="$payload/MicrosoftEdgeWebview2Setup.exe" webview2_def=()
@@ -185,6 +230,7 @@ build_deb() {
 	mkdir -p "$payload/frontend-next"
 	cp "$src/$BINNAME" "$payload/$BINNAME"
 	cp -R "$ROOT/desktop/frontend-next/dist" "$payload/frontend-next/dist"
+	cp -R "$src/browser" "$payload/browser"
 	# Same helper source as the desktop line, built with Studio's package name so
 	# it will only ever install Studio's own .deb.
 	echo "==> go build $BINNAME-update-helper"
@@ -325,6 +371,7 @@ windows)
 	build_shell windows "$arch" "$VERSION" "$staging/$BINNAME.exe"
 	mkdir -p "$staging/frontend-next"
 	cp -R "$ROOT/desktop/frontend-next/dist" "$staging/frontend-next/dist"
+	stage_browser windows "$arch" "$staging"
 	make_zip "$ROOT/dist/${APPNAME}-windows-${arch}.zip" "$staging"
 	build_nsis "$arch" "$VERSION" "$staging"
 	;;
@@ -343,6 +390,12 @@ darwin)
 		build_shell darwin "$arch" "$VERSION" "$app/Contents/MacOS/$APPNAME"
 	fi
 	cp -R "$ROOT/desktop/frontend-next/dist" "$app/Contents/MacOS/frontend-next/dist"
+	if [ "$arch" = universal ]; then
+		stage_browser darwin amd64 "$app/Contents/MacOS"
+		stage_browser darwin arm64 "$app/Contents/MacOS"
+	else
+		stage_browser darwin "$arch" "$app/Contents/MacOS"
+	fi
 	cp "$ROOT/desktop/next/appicon.icns" "$app/Contents/Resources/appicon.icns"
 	# CFBundleVersion must be strictly numeric, so a -preview.N tag keeps its
 	# full form in ldflags and contributes only its base here.
@@ -359,6 +412,7 @@ linux)
 	build_shell linux "$arch" "$VERSION" "$staging/$BINNAME"
 	mkdir -p "$staging/frontend-next"
 	cp -R "$ROOT/desktop/frontend-next/dist" "$staging/frontend-next/dist"
+	stage_browser linux "$arch" "$staging"
 	tar -czf "$ROOT/dist/${APPNAME}-linux-${arch}.tar.gz" -C "$staging" .
 	build_deb "$arch" "$VERSION" "$staging"
 	;;

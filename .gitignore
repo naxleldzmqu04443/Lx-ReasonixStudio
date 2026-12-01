@@ -44,6 +44,7 @@ mem.prof
 node_modules/
 .pnpm-store/
 .npm/
+/desktop/frontend-next/.playwright-browsers/
 
 # Project-local Reasonix state; keep the checked-in review command.
 /.reasonix/*

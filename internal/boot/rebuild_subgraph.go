@@ -62,6 +62,9 @@ func tryRebuildSubgraph(ctx context.Context, old *control.Controller, previous *
 
 	res = &BuildResult{
 		Controller:           previous.Controller,
+		Browser:              previous.Browser,
+		BrowserPool:          previous.BrowserPool,
+		BrowserScope:         previous.BrowserScope,
 		Snapshot:             previous.Snapshot.WithGeneration(gen),
 		Runtime:              extension.NewRuntimeSet(gen),
 		Owner:                opts.Owner,

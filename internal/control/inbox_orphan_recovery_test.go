@@ -2,7 +2,6 @@ package control
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -80,16 +79,13 @@ func TestInboxSnapshotPreservesActivelyOwnedSteer(t *testing.T) {
 	}
 }
 
-func TestTrySteerOrphanRequiresReviewBeforeExplicitRetry(t *testing.T) {
+func TestTrySteerOrphanIgnoresRecoveryPause(t *testing.T) {
 	dir := t.TempDir()
 	session := filepath.Join(dir, "s.jsonl")
 	if err := os.WriteFile(session, []byte("{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runner := &gatedTurnRunner{started: make(chan struct{}), release: make(chan struct{})}
-	c := New(Options{Runner: runner, SessionPath: session, SessionDir: dir, Sink: event.Discard})
-	defer c.autosaveWG.Wait()
-	defer close(runner.release)
+	c := New(Options{SessionPath: session, SessionDir: dir, Sink: event.Discard})
 	rec, err := c.EnqueueInbox(InboxRequest{Intent: sessioninbox.IntentSteer, Submit: "retry me"})
 	if err != nil {
 		t.Fatal(err)
@@ -102,35 +98,67 @@ func TestTrySteerOrphanRequiresReviewBeforeExplicitRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := c.TrySteerInboxItem(rec.ItemID); !errors.Is(err, sessioninbox.ErrPaused) {
-		t.Fatalf("first orphan retry error = %v, want ErrPaused", err)
-	}
-	snap := c.InboxSnapshot()
-	if len(snap.Items) != 1 || snap.Items[0].State != sessioninbox.StateUncertain {
-		t.Fatalf("first orphan retry state = %+v", snap)
-	}
-	if err := c.SetInboxPaused(false); err != nil {
-		t.Fatal(err)
-	}
 	receipt, err := c.TrySteerInboxItem(rec.ItemID)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("steer must ignore recovery pause: %v", err)
 	}
 	if receipt.Disposition != sessioninbox.DispositionQueuedFollowup {
-		t.Fatalf("explicit retry disposition = %q", receipt.Disposition)
+		t.Fatalf("steer disposition = %q, want queued follow-up", receipt.Disposition)
 	}
-	select {
-	case <-runner.started:
-	case <-time.After(time.Second):
-		t.Fatal("explicit retry did not dispatch the recovered item")
+	snap := c.InboxSnapshot()
+	if !snap.Paused || len(snap.Items) != 1 ||
+		snap.Items[0].State != sessioninbox.StateQueued ||
+		snap.Items[0].Intent != sessioninbox.IntentFollowup {
+		t.Fatalf("steer after recovery pause = %+v", snap)
 	}
-	meta, _, err := c.ReadInboxItem(rec.ItemID)
+}
+
+func TestDeferredSteerRunsAsTheNextTurnAndSignalsDelivery(t *testing.T) {
+	dir := t.TempDir()
+	session := filepath.Join(dir, "s.jsonl")
+	if err := os.WriteFile(session, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner := &gatedTurnRunner{started: make(chan struct{}), release: make(chan struct{})}
+	var delivered []event.Event
+	c := New(Options{
+		Runner: runner, SessionPath: session, SessionDir: dir,
+		Sink: event.FuncSink(func(e event.Event) {
+			if e.Kind == event.Steer {
+				delivered = append(delivered, e)
+			}
+		}),
+	})
+	defer c.autosaveWG.Wait()
+	rec, err := c.EnqueueInbox(InboxRequest{Intent: sessioninbox.IntentSteer, Submit: "deliver after stop"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if meta.State != sessioninbox.StateRunning || meta.Intent != sessioninbox.IntentFollowup {
-		t.Fatalf("explicit retry meta = %+v", meta)
+	st, err := c.ensureInbox()
+	if err != nil {
+		t.Fatal(err)
 	}
+	if err := st.SetState(rec.ItemID, sessioninbox.StateSteerAccepted, ""); err != nil {
+		t.Fatal(err)
+	}
+	c.inbox.mu.Lock()
+	c.inbox.trackActive(rec.ItemID)
+	c.inbox.mu.Unlock()
+	c.onInboxDeferredSteer(rec.ItemID)
+
+	snap := c.InboxSnapshot()
+	if snap.Paused || len(snap.Items) != 1 || snap.Items[0].State != sessioninbox.StateQueued || snap.Items[0].Intent != sessioninbox.IntentSteer {
+		t.Fatalf("deferred steer was not queued for delivery: %+v", snap)
+	}
+	if _, err := c.TrySubmitInboxItem(rec.ItemID); err != nil {
+		t.Fatal(err)
+	}
+	<-runner.started
+	if len(delivered) != 1 || delivered[0].Text != "deliver after stop" {
+		t.Fatalf("delivery event = %+v", delivered)
+	}
+	close(runner.release)
+	waitIdleAdmission(t, c)
 }
 
 func TestRetryThenStaleSteerTreatsAlreadyRunningItemAsIdempotent(t *testing.T) {

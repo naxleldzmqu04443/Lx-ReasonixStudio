@@ -57,9 +57,45 @@ export type * from "./boundary";
 export type * from "./provider";
 export type * from "./schedule";
 
+export interface BrowserTab {
+  id: string;
+  target: string;
+  context: string;
+  url: string;
+  title: string;
+  active: boolean;
+}
+
+export interface BrowserScreenshot {
+  image: string;
+  tab: BrowserTab;
+}
+
+export interface BrowserInput {
+  tab: string;
+  action: "click" | "double_click" | "type" | "press" | "scroll" | "back" | "forward" | "reload" | "resize" | "reset_viewport";
+  text?: string;
+  key?: string;
+  x?: number;
+  y?: number;
+  delta_x?: number;
+  delta_y?: number;
+  width?: number;
+  height?: number;
+}
+
 export interface AgentPort {
   providerSetup(): Promise<ProviderSetup | null>;
   saveProviderKey(apiKey: string): Promise<void>;
+  // Optional for non-desktop/mock ports. When present these methods drive the
+  // same tab session the model's browser tools use.
+  browserTabs?(): Promise<BrowserTab[]>;
+  browserOpen?(url: string, tab: string, newTab: boolean): Promise<BrowserTab>;
+  browserActivate?(tab: string): Promise<BrowserTab>;
+  browserClose?(tab: string): Promise<BrowserTab[]>;
+  browserScreenshot?(tab: string): Promise<BrowserScreenshot>;
+  browserInput?(input: BrowserInput): Promise<void>;
+  browserPopout?(tab: string, devtools: boolean): Promise<{ ok: boolean; url: string }>;
   models(): Promise<ModelEntry[]>;
   // What the line being typed can still become, asked once per keystroke. The
   // answer depends on the caret, so it cannot be cached into a static list the
@@ -264,7 +300,7 @@ export interface AgentPort {
 
   submit(text: string): Promise<void>;
   // /submit 409s once a turn holds the session. Mid-turn input is durable and
-  // goes through the inbox, which delivers it at the next tool boundary.
+  // goes through the inbox, which prioritizes it after the current model response and before unstarted tools.
   steer(text: string): Promise<void>;
   cancel(): Promise<void>;
   continueResponse(): Promise<void>;

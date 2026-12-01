@@ -35,10 +35,12 @@ async function pick(): Promise<HubPort> {
 // is told which shell it is in rather than assuming one.
 interface WailsEnv {
   runtime?: { Environment?: () => Promise<{ platform?: string }> };
+  reasonixElectron?: unknown;
 }
-(window as unknown as WailsEnv).runtime?.Environment?.()
+const shellWindow = window as unknown as WailsEnv;
+shellWindow.runtime?.Environment?.()
   .then((env) => {
-    document.documentElement.dataset.shell = "wails";
+	document.documentElement.dataset.shell = shellWindow.reasonixElectron ? "electron" : "wails";
     if (env.platform) document.documentElement.dataset.platform = env.platform;
   })
   .catch(() => {});

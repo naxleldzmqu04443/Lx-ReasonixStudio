@@ -15,6 +15,7 @@ import (
 	"reasonix/internal/agent"
 	"reasonix/internal/billing"
 	"reasonix/internal/boot"
+	"reasonix/internal/browser"
 	"strconv"
 
 	"reasonix/internal/config"
@@ -89,6 +90,9 @@ type Runtime struct {
 // HubOptions carries what the embedding host decides for every runtime.
 type HubOptions struct {
 	Serve config.ServeConfig
+	// BrowserPool is the visual browser host shared by the window. Each runtime
+	// still receives its own scope, targets and storage partition.
+	BrowserPool *browser.Pool
 	// Grant applies the host's capabilities (folder picking, provider edits) to
 	// each runtime, so a pane opened later can do what the first one could.
 	Grant func(*Server)
@@ -205,6 +209,12 @@ func (h *Hub) Open(ctx context.Context, req OpenRequest) (*Runtime, error) {
 		return nil, err
 	}
 	activateWorkspace := h.rootPanes(root) == 0
+	runtimeID := ""
+	browserScope := ""
+	if h.opts.BrowserPool != nil {
+		runtimeID = h.nextID()
+		browserScope = runtimeID
+	}
 	bc := NewBroadcaster()
 	built, err := boot.BuildRuntime(ctx, boot.Options{
 		Model:         strings.TrimSpace(req.Model),
@@ -214,6 +224,8 @@ func (h *Hub) Open(ctx context.Context, req OpenRequest) (*Runtime, error) {
 		Stderr:        os.Stderr,
 		StatsSource:   "serve",
 		BalanceStore:  h.wallets,
+		BrowserPool:   h.opts.BrowserPool,
+		BrowserScope:  browserScope,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", root, err)
@@ -246,7 +258,10 @@ func (h *Hub) Open(ctx context.Context, req OpenRequest) (*Runtime, error) {
 			return nil, err
 		}
 	}
-	rt := &Runtime{ID: h.nextID(), Root: root, Server: srv, Events: bc, leases: leases}
+	if runtimeID == "" {
+		runtimeID = h.nextID()
+	}
+	rt := &Runtime{ID: runtimeID, Root: root, Server: srv, Events: bc, leases: leases}
 	// Before publishing: Close reads rt.stop, and a pane must not be reachable
 	// before the fields its teardown depends on are set.
 	h.adoptHostDecisions(rt)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"reasonix/internal/event"
 	"reasonix/internal/sessioninbox"
 )
 
@@ -43,6 +44,9 @@ func (c *Controller) RunInboxTurn(ctx context.Context, id string) error {
 		c.inbox.mu.Lock()
 		c.inbox.trackActive(id)
 		c.inbox.mu.Unlock()
+		if meta.Intent == sessioninbox.IntentSteer {
+			c.sink.Emit(event.Event{Kind: event.Steer, Text: firstNonEmptyStr(env.DisplayText, env.SubmitText)})
+		}
 		return nil
 	}, run)
 }
@@ -71,11 +75,14 @@ func (c *Controller) prepareInboxRun(env sessioninbox.PromptEnvelope) (func(cont
 
 // submitPreparedInboxTurn starts an already-classified inbox envelope without
 // interpreting slash commands, shell shortcuts, or @references a second time.
-func (c *Controller) submitPreparedInboxTurn(itemID string, run func(context.Context) error) admissionResult {
+func (c *Controller) submitPreparedInboxTurn(itemID string, run func(context.Context) error, deliveredSteer string) admissionResult {
 	return c.runGuardedInbox(run, func() {
 		c.inbox.mu.Lock()
 		c.inbox.trackActive(itemID)
 		c.inbox.mu.Unlock()
+		if deliveredSteer != "" {
+			c.sink.Emit(event.Event{Kind: event.Steer, Text: deliveredSteer})
+		}
 	})
 }
 

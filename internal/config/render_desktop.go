@@ -72,6 +72,12 @@ func renderDesktopSection(b *strings.Builder, c *Config) {
 	if c.Desktop.BuiltinTimerEnabled != nil {
 		fmt.Fprintf(b, "builtin_timer_enabled = %t   # desktop: durable AI-created conversation reminders\n", c.DesktopBuiltinTimerEnabled())
 	}
+	if c.Desktop.BuiltinBrowserEnabled != nil {
+		fmt.Fprintf(b, "builtin_browser_enabled = %t   # desktop: bundled Chromium browser tools\n", c.DesktopBuiltinBrowserEnabled())
+	}
+	if c.Desktop.BuiltinBrowserAllowInvalidCertificates != nil {
+		fmt.Fprintf(b, "builtin_browser_allow_invalid_certificates = %t   # desktop: authorize explicit isolated browser contexts to ignore HTTPS certificate errors\n", c.DesktopBuiltinBrowserAllowInvalidCertificates())
+	}
 	if c.Desktop.WaitTimeoutHintEnabled != nil {
 		fmt.Fprintf(b, "wait_timeout_hint_enabled = %t   # desktop: system-prompt hint to bound wait calls with timeout_seconds\n", c.DesktopWaitTimeoutHintEnabled())
 	}

@@ -39,6 +39,19 @@ export interface TreeWorkspace {
   sessions: TreeSession[];
 }
 
+export interface SessionSearchRequest {
+  query: string;
+  caseSensitive: boolean;
+  content: boolean;
+}
+
+export interface SessionSearchProgress {
+  phase: "indexing" | "searching" | "done";
+  scanned: number;
+  total: number;
+  matches: number;
+}
+
 // HubPort is the window's view of the kernel: which panes it drives and which
 // folders it can open. One AgentPort hangs off each pane.
 export interface HubPort {
@@ -49,6 +62,7 @@ export interface HubPort {
   open(req: { root?: string; sessionPath?: string }): Promise<RuntimeView>;
   close(id: string): Promise<void>;
   tree(): Promise<TreeWorkspace[]>;
+  searchSessions?(req: SessionSearchRequest, onProgress?: (progress: SessionSearchProgress) => void, signal?: AbortSignal): Promise<TreeWorkspace[]>;
   sessionDetail(path: string): Promise<string>;
   addWorkspace(path: string): Promise<TreeWorkspace>;
   removeWorkspace(path: string): Promise<void>;
@@ -141,6 +155,41 @@ export class SseHub implements HubPort {
 
   tree() {
     return this.get<TreeWorkspace[]>("/tree");
+  }
+
+  async searchSessions(req: SessionSearchRequest, onProgress?: (progress: SessionSearchProgress) => void, signal?: AbortSignal) {
+    const query = new URLSearchParams({
+      q: req.query,
+      case_sensitive: String(req.caseSensitive),
+      content: String(req.content),
+    });
+    const path = `/tree/sessions/search/stream?${query}`;
+    const res = await fetch(path, { credentials: "same-origin", signal });
+    if (!res.ok) await SseHub.fail(path, res);
+    if (!res.body) throw new Error(`${path}: empty response body`);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let results: TreeWorkspace[] = [];
+    const consume = (line: string) => {
+      if (!line.trim()) return;
+      const update = JSON.parse(line) as SessionSearchProgress & { results?: TreeWorkspace[] };
+      onProgress?.({ phase: update.phase, scanned: update.scanned, total: update.total, matches: update.matches });
+      if (update.results) results = update.results;
+    };
+    for (;;) {
+      const { done, value } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      let newline = buffer.indexOf("\n");
+      while (newline >= 0) {
+        consume(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf("\n");
+      }
+      if (done) break;
+    }
+    consume(buffer);
+    return results;
   }
 
   async sessionDetail(path: string) {

@@ -57,6 +57,11 @@ export interface Appearance {
   // reaches the model, and shows the clock next to the sender name in the
   // transcript. Missing means on, matching the other prompt-side switches.
   sendTimestampsEnabled?: boolean;
+  // Exposes the bundled fixed-version Chromium browser tools. Missing means on.
+  builtinBrowserEnabled?: boolean;
+  // Authorizes explicit isolated browser contexts to ignore invalid/self-signed
+  // HTTPS certificates. Missing means off.
+  builtinBrowserAllowInvalidCertificates?: boolean;
   wallpaper?: Wallpaper;
 }
 

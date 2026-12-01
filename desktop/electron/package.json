@@ -1,0 +1,66 @@
+{
+  "name": "reasonix-studio",
+  "version": "2.4.0",
+  "private": true,
+  "description": "Reasonix Studio Electron desktop shell",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "smoke:browser": "node smoke_browser.cjs",
+    "pack": "electron-builder --dir",
+    "dist:win": "electron-builder --win nsis",
+    "dist:linux": "electron-builder --linux deb AppImage",
+    "dist:mac": "electron-builder --mac dmg zip"
+  },
+  "devDependencies": {
+    "electron": "45.3.3",
+    "electron-builder": "26.18.0",
+    "ws": "^8.18.3"
+  },
+  "build": {
+    "appId": "io.reasonix.studio",
+    "productName": "Reasonix Studio",
+    "asar": true,
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "browser_manager.cjs",
+      "browser_hub.cjs",
+      "certificate_policy.cjs",
+      "browser_popup_preload.cjs",
+      "browser_popup.html",
+      "browser_popup.js",
+      "browser_icon.ico",
+      "package.json"
+    ],
+    "extraResources": [
+      { "from": "../frontend-next/dist", "to": "frontend" },
+      { "from": "bin/${os}-${arch}", "to": "bin" },
+      { "from": "../next/build/windows/appicon.ico", "to": "icons/appicon.ico" },
+      { "from": "../next/build/linux/icons/reasonix-studio.png", "to": "icons/reasonix-studio.png" }
+    ],
+    "directories": { "output": "dist" },
+    "win": {
+      "icon": "../next/build/windows/appicon.ico",
+      "target": ["nsis"],
+      "artifactName": "Reasonix-Studio-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "icon": "../next/build/linux/icons",
+      "target": ["deb", "AppImage"],
+      "category": "Development",
+      "artifactName": "reasonix-studio-${version}-${arch}.${ext}"
+    },
+    "mac": {
+      "icon": "../next/build/linux/icons/reasonix-studio-512.png",
+      "target": ["dmg", "zip"],
+      "category": "public.app-category.developer-tools",
+      "artifactName": "Reasonix-Studio-${version}-${arch}.${ext}",
+      "identity": null
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

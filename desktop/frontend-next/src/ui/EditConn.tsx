@@ -219,7 +219,7 @@ function EditConn({
           compactionRatio: limits[modelDialog]?.compactRatio ? String(limits[modelDialog].compactRatio) : "",
           compactionEffort: limits[modelDialog]?.compactionEffort ?? "",
           vision: vision.includes(modelDialog) }}
-        efforts={limits[modelDialog]?.efforts}
+        efforts={limits[modelDialog]?.efforts ?? entry.efforts}
         isNew={!models.includes(modelDialog)} duplicate={(model) => models.includes(model)} visionLocked={visionLocked(modelDialog)}
         busy={saving} error={modelError} onClose={() => setModelDialog(null)} onApply={applyModel}
         onDelete={models.includes(modelDialog) ? () => { setModels((cur) => cur.filter((m) => m !== modelDialog)); setPicked((cur) => cur.filter((m) => m !== modelDialog)); setVision((cur) => cur.filter((m) => m !== modelDialog)); setModelDialog(null); } : undefined}
