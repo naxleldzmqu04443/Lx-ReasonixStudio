@@ -42,22 +42,22 @@ jobs:
           #   goarch: amd64
           #   bin: linux-x64
           #   script: dist:linux
-          # The repository is public while the Apple build is validated, which is
-          # what makes the arm64 macOS runner schedulable (a private repository
-          # gets macos-14 mapped to a larger runner the free plan excludes). The
-          # Intel leg stays commented out so the x64 package can be re-enabled by
-          # removing the leading '#'.
-          - label: mac-arm64
-            runner: macos-14
+          # macos-14 is an arm64 image and GitHub Free cannot schedule it at all
+          # ("macos-14-arm64-us-default is not supported"), private or public.
+          # macos-13 is the Intel standard image and is the only macOS runner this
+          # plan can use; the sidecar is cross-compiled for the same arch so the
+          # bundle matches the runner that packaged it.
+          - label: mac-x64
+            runner: macos-13
             goos: darwin
-            goarch: arm64
-            bin: mac-arm64
+            goarch: amd64
+            bin: mac-x64
             script: dist:mac
-          # - label: mac-x64
-          #   runner: macos-13
+          # - label: mac-arm64
+          #   runner: macos-14
           #   goos: darwin
-          #   goarch: amd64
-          #   bin: mac-x64
+          #   goarch: arm64
+          #   bin: mac-arm64
           #   script: dist:mac
           # - label: mac-x64
           #   runner: macos-13
