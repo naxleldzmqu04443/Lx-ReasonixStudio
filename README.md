@@ -1,253 +1,120 @@
 <p align="center">
-  <img src="docs/logo-ghost-wave-effect.svg" alt="Reasonix" width="360"/>
+  <img src="docs/logo-ghost-wave-effect.svg" alt="Reasonix Studio" width="360"/>
 </p>
 
-<p align="center">
-  <strong>English</strong>
-  &nbsp;·&nbsp;
-  <a href="./README.zh-CN.md">简体中文</a>
-  &nbsp;·&nbsp;
-  <a href="./docs/GUIDE.md">Guide</a>
-  &nbsp;·&nbsp;
-  <a href="./docs/ACP.md">ACP</a>
-  &nbsp;·&nbsp;
-  <a href="./docs/EXTENSIONS.md">Extensions</a>
-  &nbsp;·&nbsp;
-  <a href="./docs/SPEC.md">Spec</a>
-  &nbsp;·&nbsp;
-  <a href="https://esengine.github.io/DeepSeek-Reasonix/">Website</a>
-  &nbsp;·&nbsp;
-  <strong><a href="https://discord.gg/XF78rEME2D">Discord</a></strong>
-</p>
+<h3 align="center">Reasonix Studio</h3>
+<p align="center">一个可以长期放着跑的本地编码代理 · Lx 维护分支</p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/reasonix"><img src="https://img.shields.io/npm/v/reasonix.svg?style=flat-square&color=cb3837&labelColor=161b22&logo=npm&logoColor=white" alt="npm version"/></a>
-  <a href="https://github.com/esengine/DeepSeek-Reasonix/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/esengine/DeepSeek-Reasonix/ci.yml?style=flat-square&label=ci&labelColor=161b22&logo=githubactions&logoColor=white" alt="CI"/></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/npm/l/reasonix.svg?style=flat-square&color=8b949e&labelColor=161b22" alt="license"/></a>
-  <a href="https://www.npmjs.com/package/reasonix"><img src="https://img.shields.io/npm/dm/reasonix.svg?style=flat-square&color=3fb950&labelColor=161b22&label=downloads" alt="downloads"/></a>
-  <a href="https://github.com/esengine/DeepSeek-Reasonix/stargazers"><img src="https://img.shields.io/github/stars/esengine/DeepSeek-Reasonix.svg?style=flat-square&color=dbab09&labelColor=161b22&logo=github&logoColor=white" alt="GitHub stars"/></a>
-  <a href="https://atomgit.com/esengine/DeepSeek-Reasonix"><img src="https://atomgit.com/esengine/DeepSeek-Reasonix/star/badge.svg" alt="AtomGit stars"/></a>
-  <a href="https://github.com/esengine/DeepSeek-Reasonix/graphs/contributors"><img src="https://img.shields.io/github/contributors/esengine/DeepSeek-Reasonix.svg?style=flat-square&color=bc8cff&labelColor=161b22&logo=github&logoColor=white" alt="contributors"/></a>
-  <a href="https://github.com/esengine/DeepSeek-Reasonix/discussions"><img src="https://img.shields.io/github/discussions/esengine/DeepSeek-Reasonix.svg?style=flat-square&color=58a6ff&labelColor=161b22&logo=github&logoColor=white" alt="Discussions"/></a>
-  <a href="https://discord.gg/XF78rEME2D"><img src="https://img.shields.io/badge/discord-join-5865F2.svg?style=flat-square&labelColor=161b22&logo=discord&logoColor=white" alt="Discord"/></a>
-</p>
-
-<p align="center">
-  <a href="https://trendshift.io/repositories/27020?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-27020" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/27020/monthly?language=Go" alt="esengine/DeepSeek-Reasonix | Trendshift" width="250" height="55"/></a>
-  <a href="https://trendshift.io/repositories/27020?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-27020" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/27020" alt="esengine/DeepSeek-Reasonix | Trendshift" width="250" height="55"/></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-8b949e.svg?style=flat-square&labelColor=161b22" alt="license"/></a>
+  <img src="https://img.shields.io/badge/based%20on-studio--v2.4.0-58a6ff.svg?style=flat-square&labelColor=161b22" alt="based on studio-v2.4.0"/>
 </p>
 
 <br/>
 
-<p align="center"><strong>Open source · MIT · a single Go binary</strong></p>
-<h3 align="center">A coding agent you can leave running.</h3>
-<p align="center">One local engine, four ways in — terminal, desktop app, browser, or your editor over ACP. Plan mode, permissions, a workspace sandbox and per-turn checkpoints keep a long autonomous run something you can still read and undo.</p>
+> [!NOTE]
+> 上游 [esengine/DeepSeek-Reasonix](https://github.com/esengine/DeepSeek-Reasonix) 已经停止维护。这里不是它的续作，只是一个人用顺手了的版本。
 
-<div align="center">
-  <video src="https://github.com/user-attachments/assets/ab2f3878-e224-4931-8254-060e7695cfb9" controls preload="metadata" width="560"></video>
-</div>
+## 关于这个分支
 
-<br/>
+本项目基于 [esengine/DeepSeek-Reasonix](https://github.com/esengine/DeepSeek-Reasonix) 的 `studio-v2.4.0` 改进而来。
 
-> [!IMPORTANT]
-> **Community · 加入社区** — bilingual Discord for setup help (`#help` / `#求助`), workflow showcases, and feature ideas. → **<https://discord.gg/XF78rEME2D>**
+基本上一直是自己在用，很久没有跟进官方的新功能。用 Reasonix 半年了，从最早的 Reasonix 版本一路用到 Reasonix Studio，后来就一直停在 Studio 上。最近看到官方停止维护，心里挺感慨的 —— 于是把这份一直在用的版本整理出来。
 
-<br/>
+## 这个版本改了什么
 
-## Features
+在 `studio-v2.4.0` 的基础上：
 
-- **Config-driven.** Providers, the agent, enabled tools, and plugins are all
-  declared in `reasonix.toml`. No hardcoded models.
-- **Multi-model & composable.** DeepSeek ships as a preset; any
-  OpenAI-compatible endpoint is a config entry, not new code. Optionally run
-  two models together (executor + planner) in separate, cache-stable sessions.
-- **Plugin-driven.** MCP servers contribute tools, prompts, and resources;
-  Extension Protocol v1 sidecars can also intercept runtime events, contribute
-  Providers and structured UI, and ship versioned plugin packages.
-- **Cache-aware context maintenance.** Startup injects a small stable environment
-  summary, stale tool output is snipped/pruned before summary compaction, and the
-  built-in tool schema contract is documented for regression review.
-- **Zero-friction distribution.** `CGO_ENABLED=0` single binary; cross-compile
-  to six targets with one command. The result is a fully self-contained static
-  binary — nothing to install on the target machine beyond the binary itself.
+| 功能 | 做了什么 |
+| --- | --- |
+| **图片** | 可以发送图片，AI 也能主动用 `view_image` 检查本地图片；模型支持时还会把图片显示出来 |
+| **内置浏览器** | 参考官方最新基线集成，用软件自带的固定版本 Chromium，让 AI 打开、读取、操作和调试网页 |
+| **会话导出** | 一键把整段会话导出成 Markdown，保存位置自己选 |
+| **内置提示词** | 提供一版优化过的内置提示词，随时可以切回原始版本 |
+| **会话压缩** | 压缩阈值和压缩思考强度都能自己调，避免上下文过长导致费用暴涨 |
+| **内置定时器** | AI 可以在会话里创建、查看、停止提醒 |
 
-## Install
+### 用起来要注意的
 
-Choose the path that matches how you want to use Reasonix. The CLI/TUI,
-desktop app, and VS Code extension all use the same local Reasonix engine.
+- **压缩阈值**是触发压缩的上下文占用比例，范围 `0.10–0.90`，默认 `0.28`。调低会更早压缩、更省钱，但保留的上下文也更少。
+- **压缩思考强度**只作用于压缩过程，日常回答仍用你原本设置的思考强度。
+- **内置提示词**和**发送时间**这两个开关，**中途切换会让当前会话的前缀缓存失效** —— 想改就新开一个会话再改。
+- **内置浏览器**关掉后，浏览器工具不会发给模型；它用的是软件自带的 Chromium，不碰你的系统浏览器。
+- **允许无效 HTTPS 证书**只对新建的隔离浏览器会话生效，默认仍然校验证书。
+- **内置定时器**关掉只是暂停创建和触发，已有的定时器会保留。
 
-### Path A: CLI / TUI
+这些开关都在 **设置 → 自定义**。没有大刀阔斧的改动，但足够满足我日常使用。如果它不合你的用法，换别的软件完全没问题 —— 发出来只是给喜欢和需要它的人。
 
-Install the native binary through npm on any supported platform, or use
-Homebrew on macOS:
+## 为什么不基于官方最终版
 
-```sh
-npm i -g reasonix                  # any OS; pulls the prebuilt native binary
-brew install esengine/reasonix/reasonix   # macOS
-```
+因为我对 Reasonix 最糟糕的体验，恰恰来自它频繁的更新迭代，而且常常不太顾及稳定性：更新后经常冒出一堆问题（有些功能感觉还没实际用满两天就发出来了）。有时候上一版用得好好的功能，下一版直接删掉或改版，而新引入的功能我又经常用不到。
 
-Prebuilt archives (`darwin|linux|windows × amd64|arm64`) and `SHA256SUMS` are on
-every [GitHub release](https://github.com/esengine/DeepSeek-Reasonix/releases).
+所以早在 `2.4.0` 附近，我就把代码拉下来自行维护了，一路改到现在。为了保持稳定，**这个版本不会基于官方最新代码重新移植**，只会挑我觉得实用的功能移植过来。
 
-### Path B: Desktop app
+代价也很直接：比较实用的 SSH 目前还不支持。如果确实需要，我会考虑用另一种方式实现远端访问。
 
-Use the [official download page](https://reasonix.io/?download=desktop#start)
-for the latest desktop build.
+## 安装
 
-| Platform | Package | Architecture |
+只提供桌面版（Reasonix Studio），两种获取方式。
+
+### 方式一：下载安装包
+
+到 [Releases](https://github.com/naxleldzmqu04443/ReasonixStudio-Lx/releases) 下载对应平台的包：
+
+| 平台 | 包 | 架构 |
 | --- | --- | --- |
-| macOS | Universal `.dmg` or `.zip` | Apple Silicon / Intel |
-| Windows | Installer `.exe` or portable `.zip` | x64 / ARM64 |
-| Linux | `.deb` or `.tar.gz` | x64 |
+| Windows | `.exe` 安装器 | x64 |
+| Linux | `.deb` / `.AppImage` | x64 |
+| macOS | `.dmg` / `.zip` | Apple Silicon / Intel |
 
-Windows installers are code-signed through [SignPath.io](https://signpath.io/)
-with a free certificate provided by the [SignPath Foundation](https://signpath.org/).
+> 安装包**没有签名**。Windows 首次运行会出现 SmartScreen 提示，点「更多信息 → 仍要运行」；macOS 需要右键 → 打开，或到「系统设置 → 隐私与安全性」里允许。
 
-### Path C: VS Code extension
+### 方式二：自己编译
 
-Complete Path A first. The extension does not bundle the CLI; it starts your
-local `reasonix acp` backend and adds native chat, editor context, tool-call
-approvals, model selection, and workspace sessions.
-
-- **VS Code:** [install from Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=SivanLiu.reasonix-agent)
-- **VSCodium / Eclipse Theia:** [install from Open VSX Registry](https://open-vsx.org/extension/SivanLiu/reasonix-agent)
-- **Extension ID:** `SivanLiu.reasonix-agent` · [source and usage guide](https://github.com/SivanCola/reasonix-vscode)
-
-### Path D: Build from source
-
-Clone the repository first:
+需要 **Go 1.25+**、**Node 20+**、**pnpm 10**。
 
 ```sh
-git clone https://github.com/esengine/DeepSeek-Reasonix.git
-cd DeepSeek-Reasonix
+git clone https://github.com/naxleldzmqu04443/ReasonixStudio-Lx.git
+cd ReasonixStudio-Lx
+
+# 前端
+pnpm --dir desktop/frontend-next install
+pnpm --dir desktop/frontend-next build
+
+# 编译 Go 后端（把 win-x64 换成目标平台：win-x64 / linux-x64 / mac-arm64 / mac-x64）
+mkdir -p desktop/electron/bin/win-x64
+(cd desktop && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags desktop -ldflags "-s -w" \
+  -o electron/bin/win-x64/reasonix-electron-host.exe ./electron-host)
+
+# 打包
+pnpm --dir desktop/electron install
+pnpm --dir desktop/electron dist:win     # 或 dist:linux / dist:mac
 ```
 
-#### CLI
+产物在 `desktop/electron/dist/`。
 
-The CLI build requires **Go 1.25+**. The module pins a `toolchain` directive;
-keep `GOTOOLCHAIN=auto` so Go downloads the pinned toolchain, or install it.
+## 快速开始
 
-```sh
-make build      # -> bin/reasonix(.exe)
-make cross      # -> dist/ (darwin|linux|windows × amd64|arm64)
-```
+1. 安装并启动 Reasonix Studio
+2. 在应用里配置 Provider 和模型
+3. 开始对话
 
-#### Desktop
+常用开关都在 **设置 → 自定义**：图片输入、AI 主动显示图片、内置浏览器、内置定时器、任务完成通知、压缩阈值、思考强度等。
 
-The desktop build additionally requires:
+## 文档
 
-- **Node 24+ and pnpm 10** (`npm install -g pnpm@10`) for the frontend
-- **Wails CLI** matching the shared `.wails-version` pin
+上游文档大部分仍然适用：
 
-```sh
-make wails-install
-cd desktop
-wails build
-```
+- [使用指南](./docs/GUIDE.md)
+- [CLI 参考](./docs/CLI.md)
+- [配置路径](./docs/CONFIG_PATHS.md)
+- [检查点与回滚](./docs/CHECKPOINTS.md)
+- [扩展开发](./docs/EXTENSIONS.md)
 
-See the [desktop build guide](desktop/README.md#prerequisites) for platform
-webview dependencies and Linux build tags.
+## 致谢
 
-## Quick start
+- 上游项目 [esengine/DeepSeek-Reasonix](https://github.com/esengine/DeepSeek-Reasonix) 及其全体贡献者
 
-### CLI / TUI
+## License
 
-These commands are for the CLI/TUI installed through Path A:
-
-```sh
-reasonix setup                      # configure a provider and model
-reasonix                            # start an interactive session
-reasonix run "implement the TODOs in main.go"
-```
-
-In an interactive session, run `/init` when you want Reasonix to create project
-instructions.
-
-### Desktop app
-
-Download the installer for your platform from the
-[official download page](https://reasonix.io/?download=desktop#start), install
-and launch Reasonix, then configure a provider and model in the app. The CLI
-commands above are not required for the desktop app.
-
-For advanced CLI usage and configuration, see the **[CLI reference](./docs/CLI.md)**,
-**[Guide](./docs/GUIDE.md)**, and
-**[configuration paths](./docs/CONFIG_PATHS.md)**.
-
-## Documentation
-
-- **Getting started:** [Guide](./docs/GUIDE.md) · [CLI reference](./docs/CLI.md) ·
-  [Configuration paths](./docs/CONFIG_PATHS.md) · [ACP editor integration](./docs/ACP.md)
-- **Features & troubleshooting:** [Subagent profiles](./docs/SUBAGENT_PROFILES.md) ·
-  [Context Engine v2](./docs/SESSION_MEMORY_RETRIEVAL.md) ·
-  [Capability diagnostics](./docs/CAPABILITY_DIAGNOSTICS.md) ·
-  [Recovery and updates](./docs/RECOVERY.md) · [Bot guide](./docs/BOT_GUIDE.md) ·
-  [Checkpoints & rewind](./docs/CHECKPOINTS.md)
-- **Engineering & migration:** [Spec](./docs/SPEC.md) ·
-  [Task contracts & pause policy](./docs/TASK_CONTRACT.md) ·
-  [Tool contract](./docs/TOOL_CONTRACT.md) · [Migrating from 0.x](./docs/MIGRATING.md)
-- **Extension development:** [Extensions](./docs/EXTENSIONS.md) ·
-  [Plugin packages and Manifest v1](./docs/PLUGIN_PACKAGES.md) ·
-  [Extension Protocol](./docs/EXTENSION_PROTOCOL.md) ·
-  [Go SDK and starter](./sdk/go/README.md)
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=esengine%2FDeepSeek-Reasonix&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/esengine/DeepSeek-Reasonix/star-history/assets/star-history/star-history-dark.svg" />
-   <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/esengine/DeepSeek-Reasonix/star-history/assets/star-history/star-history-light.svg" />
-   <img alt="Star History Chart" src="https://raw.githubusercontent.com/esengine/DeepSeek-Reasonix/star-history/assets/star-history/star-history-light.svg" />
- </picture>
-</a>
-
-<br/>
-
-## Acknowledgments
-
-A small list of folks whose work has shaped Reasonix the most — the current top
-20 contributors by commit count. The full contributor graph is on
-[GitHub](https://github.com/esengine/DeepSeek-Reasonix/graphs/contributors?all=1).
-
-<!-- reasonix-top-contributors:start -->
-| Contributor | Contributor | Contributor | Contributor |
-| --- | --- | --- | --- |
-| [**SivanCola**](https://github.com/SivanCola) | [**esengine**](https://github.com/esengine) | [**ttmouse**](https://github.com/ttmouse) | [**lifu963**](https://github.com/lifu963) |
-| **reasonix** | [**HUQIANTAO**](https://github.com/HUQIANTAO) | [**GTC2080**](https://github.com/GTC2080) | [**light-front-theory**](https://github.com/light-front-theory) |
-| **merge-order-check** | [**Li-Charles-One**](https://github.com/Li-Charles-One) | [**eghrhegpe**](https://github.com/eghrhegpe) | **wufengfan** |
-| [**CVEngineer66**](https://github.com/CVEngineer66) | [**dependabot\[bot\]**](https://github.com/apps/dependabot) | [**lanshi17**](https://github.com/lanshi17) | [**SuMuxi66**](https://github.com/SuMuxi66) |
-| [**CnsMaple**](https://github.com/CnsMaple) | [**cyq1017**](https://github.com/cyq1017) | [**JesonChou**](https://github.com/JesonChou) | [**XTLine**](https://github.com/XTLine) |
-<!-- reasonix-top-contributors:end -->
-
-Special thanks to [**Bernardxu123**](https://github.com/Bernardxu123) for designing the project logo and intro video.
-
-<p align="center">
-  <a href="https://github.com/esengine/DeepSeek-Reasonix/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=esengine/DeepSeek-Reasonix&max=100&columns=12" alt="Contributors to esengine/DeepSeek-Reasonix" width="860"/>
-  </a>
-</p>
-
-<br/>
-
----
-
-<p align="center">
-  <sub>MIT — see <a href="./LICENSE">LICENSE</a></sub>
-  <br/>
-  <sub>Built by the community at <a href="https://github.com/esengine/DeepSeek-Reasonix/graphs/contributors">esengine/DeepSeek-Reasonix</a></sub>
-</p>
-
----
-
-<p align="center"><sub><strong>Support this project</strong></sub></p>
-
-If Reasonix has been useful and you'd like to say thanks, you can. It stays a
-coffee, not a contract — donations don't buy feature priority or change how
-issues get triaged.
-
-- **International** — PayPal: [paypal.me/yuhuahui](https://paypal.me/yuhuahui)
-- **国内** — 微信支付（扫码）
-
-<p align="center">
-  <img src=".github/sponsor/wechat-pay.jpg" alt="WeChat Pay QR code" width="180"/>
-</p>
+MIT — 见 [LICENSE](./LICENSE)
