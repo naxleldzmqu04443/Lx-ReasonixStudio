@@ -6,6 +6,12 @@
 <p align="center">一个可以长期放着跑的本地编码代理 · Lx 维护分支</p>
 
 <p align="center">
+  <a href="./README.en.md">English</a>
+  &nbsp;·&nbsp;
+  <strong>简体中文</strong>
+</p>
+
+<p align="center">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-8b949e.svg?style=flat-square&labelColor=161b22" alt="license"/></a>
   <img src="https://img.shields.io/badge/based%20on-studio--v2.4.0-58a6ff.svg?style=flat-square&labelColor=161b22" alt="based on studio-v2.4.0"/>
 </p>
