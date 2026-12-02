@@ -27,43 +27,34 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Temporarily limited to macOS while the Apple build is validated. The
-          # other legs are commented out rather than deleted, so restoring them
-          # is only a matter of removing the leading '#'.
-          # - label: windows-x64
-          #   runner: windows-latest
-          #   goos: windows
-          #   goarch: amd64
-          #   bin: win-x64
-          #   script: dist:win
-          # - label: linux-x64
-          #   runner: ubuntu-22.04
-          #   goos: linux
-          #   goarch: amd64
-          #   bin: linux-x64
-          #   script: dist:linux
+          - label: windows-x64
+            runner: windows-latest
+            goos: windows
+            goarch: amd64
+            bin: win-x64
+            script: dist:win
+          - label: linux-x64
+            runner: ubuntu-22.04
+            goos: linux
+            goarch: amd64
+            bin: linux-x64
+            script: dist:linux
           # macos-14 is an arm64 image and GitHub Free cannot schedule it at all
-          # ("macos-14-arm64-us-default is not supported"), private or public.
-          # macos-13 is the Intel standard image and is the only macOS runner this
-          # plan can use; the sidecar is cross-compiled for the same arch so the
-          # bundle matches the runner that packaged it.
+          # ("macos-14-arm64-us-default is not supported"), private or public. The
+          # Intel image is the only macOS runner this plan gets, so the sidecar is
+          # cross-compiled for the same arch as the runner that packaged it.
           - label: mac-x64
             runner: macos-13
             goos: darwin
             goarch: amd64
             bin: mac-x64
             script: dist:mac
+          # Re-enable once the account can schedule arm64 macOS runners:
           # - label: mac-arm64
           #   runner: macos-14
           #   goos: darwin
           #   goarch: arm64
           #   bin: mac-arm64
-          #   script: dist:mac
-          # - label: mac-x64
-          #   runner: macos-13
-          #   goos: darwin
-          #   goarch: amd64
-          #   bin: mac-x64
           #   script: dist:mac
     steps:
       - uses: actions/checkout@v4
