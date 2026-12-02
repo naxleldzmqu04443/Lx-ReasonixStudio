@@ -109,15 +109,38 @@ jobs:
           pnpm --dir desktop/electron install
           pnpm --dir desktop/electron ${{ matrix.script }}
 
+      # Release assets follow the upstream naming convention, which carries no
+      # version number: ReasonixStudio-<os>-<arch>[-installer].<ext>. Renaming
+      # here keeps the published filenames identical whether the build ran on a
+      # runner or on a workstation.
+      - name: Rename artifacts
+        shell: bash
+        run: |
+          cd desktop/electron/dist
+          rm -f ./*.blockmap
+          case "${{ matrix.goos }}-${{ matrix.goarch }}" in
+            windows-amd64)
+              mv -f ./Reasonix-Studio-*-x64.exe ./ReasonixStudio-windows-amd64-installer.exe
+              ;;
+            linux-amd64)
+              mv -f ./reasonix-studio-*-amd64.deb ./ReasonixStudio-linux-amd64.deb
+              mv -f ./reasonix-studio-*-x86_64.AppImage ./ReasonixStudio-linux-amd64.AppImage
+              ;;
+            darwin-arm64)
+              mv -f ./Reasonix-Studio-*-arm64.dmg ./ReasonixStudio-darwin-arm64.dmg
+              mv -f ./Reasonix-Studio-*-arm64.zip ./ReasonixStudio-darwin-arm64.zip
+              ;;
+            darwin-amd64)
+              mv -f ./Reasonix-Studio-*-x64.dmg ./ReasonixStudio-darwin-amd64.dmg
+              mv -f ./Reasonix-Studio-*-x64.zip ./ReasonixStudio-darwin-amd64.zip
+              ;;
+          esac
+          ls -la
+
       - uses: actions/upload-artifact@v4
         with:
           name: studio-${{ matrix.label }}
-          path: |
-            desktop/electron/dist/*.exe
-            desktop/electron/dist/*.deb
-            desktop/electron/dist/*.AppImage
-            desktop/electron/dist/*.dmg
-            desktop/electron/dist/*.zip
+          path: desktop/electron/dist/ReasonixStudio-*
           if-no-files-found: error
           retention-days: 14
 

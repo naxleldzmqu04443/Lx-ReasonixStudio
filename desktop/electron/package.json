@@ -1,8 +1,13 @@
 {
   "name": "reasonix-studio",
-  "version": "2.4.0",
+  "version": "2.4.10",
   "private": true,
   "description": "Reasonix Studio Electron desktop shell",
+  "homepage": "https://github.com/naxleldzmqu04443/ReasonixStudio-Lx",
+  "author": {
+    "name": "naxleldzmqu04443",
+    "email": "naxleldzmqu04443@users.noreply.github.com"
+  },
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
